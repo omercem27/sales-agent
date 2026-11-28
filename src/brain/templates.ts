@@ -52,12 +52,13 @@ const TR: Record<string, (i: TemplateInput) => string> = {
         "Size uygun bilet seçeneğini kısaca paylaşmamı ister misiniz?",
   ask_discovery: () =>
     "Size doğru bileti söyleyebilmem için sorayım: kurucu musunuz, yatırımcı mı, bir şirkette mi çalışıyorsunuz, yoksa öğrenci misiniz?",
-  answer: () => "Sorunuzu not aldım. Doğru bilgiyi öğrenip size yazacağım.",
+  answer: () =>
+    "Bu konuda elimde kesin bir bilgi yok, yanlış bir şey söylemek istemem. Etkinlik 15-16 Mayıs 2027'de İstanbul'da; bildiğim başka bir konuda sorunuz olursa hemen yanıtlarım.",
   inform: () =>
     "Kısaca: Girişimciler Global Connect 2027, 15-16 Mayıs 2027'de İstanbul'da düzenleniyor. İlgilenirseniz yazmanız yeterli, size uygun bileti paylaşırım.",
-  acknowledge: () => "Tabii, not aldım. Belirttiğiniz zamanda tekrar yazarım.",
+  acknowledge: () => "Tabii, not aldım.",
   clarify: () => "Mesajınızı doğru anladığımdan emin olmak isterim. Biraz açabilir misiniz?",
-  handle_objection: () => "Anlıyorum. Bu konuda doğru bilgiyi netleştirip size döneceğim.",
+  handle_objection: () => "Anlıyorum, haklı bir nokta. Karar sizin; aklınıza takılan bir şey olursa yanıtlamaktan memnun olurum.",
   negotiate: () => "Anlıyorum. Verebileceğim en iyi fiyat bu.",
   quote_and_offer: ({ quote }) => offerTr(quote),
   requote: ({ quote }) => `Bilgileri güncelledim. ${offerTr(quote)}`,
@@ -83,12 +84,13 @@ const EN: Record<string, (i: TemplateInput) => string> = {
         "Would you like me to share the ticket option that fits you?",
   ask_discovery: () =>
     "So I can point you to the right ticket: are you a founder, an investor, working at a company, or a student?",
-  answer: () => "I've noted your question. I'll find the correct information and get back to you.",
+  answer: () =>
+    "I don't have reliable information on that, and I'd rather not tell you something wrong. The event is in Istanbul on 15-16 May 2027; if there is anything else I can answer, just ask.",
   inform: () =>
     "In short: Girişimciler Global Connect 2027 takes place in Istanbul on 15-16 May 2027. If you're interested, just reply and I'll share the ticket that fits you.",
-  acknowledge: () => "Of course, noted. I'll write again at the time you mentioned.",
+  acknowledge: () => "Of course, noted.",
   clarify: () => "I want to be sure I understood your message. Could you tell me a bit more?",
-  handle_objection: () => "I understand. I'll clarify this and get back to you.",
+  handle_objection: () => "I understand, that's a fair point. It's your call; if anything is unclear, I'm happy to answer.",
   negotiate: () => "I understand. This is the best price I can offer.",
   quote_and_offer: ({ quote }) => offerEn(quote),
   requote: ({ quote }) => `I've updated the details. ${offerEn(quote)}`,

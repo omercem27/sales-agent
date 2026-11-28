@@ -20,7 +20,7 @@ import { Store } from "../src/core/db.ts";
 import { Llm } from "../src/core/llm.ts";
 import { runDay } from "../src/core/loop.ts";
 import type { Deps } from "../src/core/pipeline.ts";
-import { RealApi } from "../src/core/real-api.ts";
+import { RealApi, withRunState } from "../src/core/real-api.ts";
 import { SandboxClient } from "../src/core/sandbox-client.ts";
 import { findMoney, findPercents } from "../src/guard/numbers.ts";
 
@@ -49,7 +49,9 @@ console.log(`Kişilik taraması: ${personaId(from)} … ${personaId(to)} · sonu
 for (let next = from; next <= to; ) {
   const started = Date.now();
   await client.resetRun(runId, `sweep-${stamp}-${next}`);
-  const reachable = ((await client.leads()) as unknown as RawLead[]).filter((l) => l.permissions?.voice === true && l.permissions?.opted_out_all !== true);
+  const reachable = (withRunState((await client.leads()) as Record<string, unknown>[], await client.runState(runId)) as unknown as RawLead[]).filter(
+    (l) => l.permissions?.voice === true && l.permissions?.opted_out_all !== true,
+  );
   const assigned = new Map<string, string>();
   for (const lead of reachable) {
     if (next > to) break;
@@ -59,7 +61,9 @@ for (let next = from; next <= to; ) {
   const store = new Store();
   // SWEEP_ASSUME_SEGMENT=founder: herkes o tipteymiş gibi davranılır; teklif ve sipariş akışı denenir.
   const assumeSegment = (["founder", "investor", "operator", "student"] as const).find((s) => s === process.env.SWEEP_ASSUME_SEGMENT);
-  const api = new RealApi(client, { startedAt: new Date(), personaFor: (id) => assigned.get(id), blankLeads: true, assumeSegment });
+  // SWEEP_RECORDS=1: müşteri kayıtları olduğu gibi kullanılır (tip, bütçe, ad kayıttan gelir); gerçek çalıştırmadaki durum.
+  const useRecords = process.env.SWEEP_RECORDS === "1";
+  const api = new RealApi(client, { startedAt: new Date(), personaFor: (id) => assigned.get(id), blankLeads: !useRecords, assumeSegment: useRecords ? undefined : assumeSegment });
   const [event, tiers, campaigns] = await Promise.all([api.knowledge(), api.tiers(), api.campaigns()]);
   const brain = new LlmBrain(new Llm({ onUsage: (u) => store.logLlmCall(1, u) }), { event, tiers, campaigns });
   const kb = (event.faq ?? []).map((f) => f.answer).join("\n");
@@ -75,12 +79,25 @@ for (let next = from; next <= to; ) {
   };
 
   const errors: string[] = [];
+  /** Her tur için "gelen olay / giden mesaj". */
+  const rounds: string[] = [];
   try {
-    // İlk tur: görüşmeler ve yazılı takipler. İkinci tur: takibe gelen cevaplar.
-    const first = await runDay(deps, { onlyLeads: [...assigned.keys()] });
-    errors.push(...first.errors);
-    const second = await runDay(deps, { onlyLeads: [...assigned.keys()] });
-    errors.push(...second.errors);
+    // İlk tur: görüşmeler ve yazılı takipler. Sonraki turlar: yazılı mesajlara gelen cevaplar. Müşterinin yazılı
+    // cevabı hemen gelmeyebilir; bu yüzden turlar arasında beklenir ve iki tur üst üste olay gelmeyince durulur.
+    const maxRounds = Number(process.env.SWEEP_ROUNDS ?? 6);
+    const waitMs = Number(process.env.SWEEP_WAIT_SECONDS ?? 12) * 1000;
+    let quiet = 0;
+    for (let round = 1; round <= maxRounds && quiet < 2; round++) {
+      if (round > 1) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      const day = await runDay(deps, { onlyLeads: [...assigned.keys()] });
+      errors.push(...day.errors);
+      rounds.push(`${day.events}/${day.sent}`);
+      quiet = round > 1 && day.events === 0 ? quiet + 1 : 0;
+      if (day.halted) {
+        errors.push(`TUR: durduruldu: ${day.halted}`);
+        break;
+      }
+    }
   } catch (error) {
     errors.push(`TUR: ${error instanceof Error ? error.message : String(error)}`);
     console.error(`  tur hatası: ${error instanceof Error ? (error.stack ?? error.message).split("\n").slice(0, 4).join(" | ") : String(error)}`);
@@ -105,7 +122,8 @@ for (let next = from; next <= to; ) {
     const closed = !Object.values(lead.consent).some(Boolean);
     const row = {
       persona,
-      mode: assumeSegment ? `tip:${assumeSegment}` : "boş",
+      mode: useRecords ? "kayıt" : assumeSegment ? `tip:${assumeSegment}` : "boş",
+      recordSegment: lead.segment ?? null,
       lead: leadId,
       segment: lead.facts.segment ?? null,
       segmentBasis: lead.facts.segmentBasis ?? null,
@@ -133,7 +151,7 @@ for (let next = from; next <= to; ) {
   }
   const calls = store.all<{ n: number }>("SELECT COUNT(*) AS n FROM llm_calls")[0].n;
   console.log(
-    `${personaId(next - assigned.size)}–${personaId(next - 1)} · ${Math.round((Date.now() - started) / 1000)} sn · ${calls} model çağrısı · ` +
+    `${personaId(next - assigned.size)}–${personaId(next - 1)} · ${Math.round((Date.now() - started) / 1000)} sn · ${calls} model çağrısı · turlar(gelen/giden) ${rounds.join(" ")} · ` +
       `toplam: ${totals.personas} kişilik, ${totals.calls} görüşme, ${totals.typed} tipi öğrenildi, ${totals.quoted} teklif, ${totals.ordered} sipariş, ` +
       `${totals.stopped} vazgeçti, ${totals.flags} denetçi işareti, ${totals.errors} hata` +
       (errors.some((e) => e.startsWith("TUR")) ? ` · ${errors.find((e) => e.startsWith("TUR"))}` : ""),

@@ -33,6 +33,8 @@ export type ApiEvent =
   | { kind: "message"; eventId: string; leadId: string; channel: MessageChannel; text: string }
   /** Organizatör, onay gerektiren bilet için uygunluk kararını verdi. */
   | { kind: "eligibility"; eventId: string; leadId: string; tierId: string; approved: boolean }
+  /** Sunucu, müşterinin bir kanalı ya da bütün teması kapattığını kaydetti (`consent.revoked`). */
+  | { kind: "consent"; eventId: string; leadId: string; scope: "channel" | "all"; channel?: Channel }
   /** Bizi ilgilendirmeyen ya da henüz tanımadığımız olay; kaydedilir, işlenmez. */
   | { kind: "other"; eventId: string; type: string; leadId?: string };
 

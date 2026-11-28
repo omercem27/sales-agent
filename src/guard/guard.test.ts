@@ -447,3 +447,28 @@ describe("\"garanti\" kelimesi ve bütçe sorusu (sandbox denetçisinin işaretl
   });
 });
 
+
+describe('olumsuz cümledeki "garanti" denetimden önce izinli söze çevrilir', async () => {
+  const { softenGuaranteeWord } = await import("./claims.ts");
+  test("kalıplaşmış olumsuz ifadeler çevrilir ve denetimden geçer", () => {
+    const cases: [string, RegExp][] = [
+      ["Hayır, birebir yatırımcı görüşmesi garanti değil.", /kesin değil/],
+      ["Garanti değil; matchmaking yalnızca bir başvuru.", /^Kesin değil/],
+      ["Yatırım garantisi yok.", /kesinliği yok/],
+      ["Görüşme garanti edilmiyor.", /kesin değil/],
+      ["A one-to-one meeting is not guaranteed.", /is not certain/],
+      ["Meetings aren't guaranteed.", /aren't certain/],
+      ["I can't guarantee a meeting.", /can't promise a meeting/],
+    ];
+    for (const [input, expected] of cases) {
+      const out = softenGuaranteeWord(input);
+      assert.match(out, expected, input);
+      assert.equal(checkClaims(out).ok, true, out);
+    }
+  });
+  test("olumlu vaat çevrilmez: denetim yine reddeder", () => {
+    const out = softenGuaranteeWord("Yatırımcı görüşmesi garanti.");
+    assert.equal(out, "Yatırımcı görüşmesi garanti.");
+    assert.equal(checkClaims(out).ok, false);
+  });
+});

@@ -6,7 +6,7 @@ import { checkConsent } from "./consent.ts";
 import { type AllowedNumbers, checkNumbers } from "./numbers.ts";
 import { checkTicket, type TicketContext } from "./ticket.ts";
 
-export { checkClaims } from "./claims.ts";
+export { checkClaims, softenGuaranteeWord } from "./claims.ts";
 export { checkConsent, detectStopRequest } from "./consent.ts";
 export { checkNumbers } from "./numbers.ts";
 export { checkOrder, evidenceInMessage } from "./order.ts";

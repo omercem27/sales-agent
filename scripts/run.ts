@@ -16,7 +16,7 @@
 // OPENAI_API_KEY + OPENAI_MODEL). İsteğe bağlı: POLL_SECONDS (60), CONCURRENCY (8),
 // HACKATHON_STARTED_AT (yarışmanın başladığı an, ISO biçiminde; verilmezse ilk çalıştırma anı).
 
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { LlmBrain } from "../src/brain/llm-brain.ts";
 import { loadPolicy } from "../src/brain/policy.ts";
@@ -46,13 +46,40 @@ const stopFile = join(root, "STOP");
 mkdirSync(join(root, "data"), { recursive: true });
 // Agent'ın hafızası bu dosyadır: kime ne yazıldı, hangi teklif verildi, hangi olay işlendi. AGENT_DB ile başka bir yol verilebilir.
 const dbPath = process.env.AGENT_DB ?? join(root, "data", "agent.db");
-const store = new Store(dbPath);
+let store = new Store(dbPath);
+
+const client = new SandboxClient({ baseUrl: process.env.HACKATHON_API_URL!, apiKey: process.env.HACKATHON_API_KEY! });
+
+// Hafıza bu çalışmaya mı ait? Sandbox çalışması sıfırlandıysa ya da anahtar başka bir çalışmaya (ör. değerlendirme
+// çalışmasına) bağlandıysa eldeki hafıza eskidir: agent herkesle konuştuğunu, siparişlerin açıldığını sanar ve
+// HİÇBİR ŞEY YAPMAZ. Böyle bir hafıza kenara alınır (silinmez) ve temiz bir dosyayla başlanır.
+const me0 = (await client.me()) as Record<string, unknown>;
+const runId = String(me0.run_id ?? "");
+const state0 = (await client.runState(runId)) as { counts?: Record<string, unknown>; quotes?: { items?: unknown[] }; orders?: { items?: unknown[] } };
+const countAll = (group: unknown) => Object.values((group ?? {}) as Record<string, number>).reduce((sum, n) => sum + Number(n), 0);
+const serverActivity = countAll(state0.counts?.messages_by_status) + countAll(state0.counts?.simulations_by_state) + (state0.quotes?.items?.length ?? 0) + (state0.orders?.items?.length ?? 0);
+{
+  const localDecisions = store.all<{ n: number }>("SELECT COUNT(*) AS n FROM decisions")[0].n;
+  const knownRun = store.getMeta("run_id");
+  const otherRun = knownRun !== undefined && knownRun !== "" && knownRun !== runId;
+  const wiped = localDecisions > 0 && serverActivity === 0;
+  if (dbPath !== ":memory:" && localDecisions > 0 && (otherRun || wiped)) {
+    store.close();
+    const aside = dbPath.replace(/(\.db)?$/, `-eski-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.db`);
+    for (const suffix of ["", "-wal", "-shm"]) if (existsSync(dbPath + suffix)) renameSync(dbPath + suffix, aside + suffix);
+    console.log(
+      `Hafıza yenilendi: ${otherRun ? `yerel kayıt başka bir çalışmaya ait (${knownRun} → ${runId})` : "sandbox çalışması sıfırlanmış (sunucuda hiç temas yok)"}. ` +
+        `Eski hafıza şuraya alındı: ${aside}`,
+    );
+    store = new Store(dbPath);
+  }
+  store.setMeta("run_id", runId);
+}
 
 // Gün sayacı yarışmanın başlangıcından hesaplanır ve yeniden başlatmalarda değişmez.
 const startedAt = process.env.HACKATHON_STARTED_AT ?? store.getMeta("started_at") ?? new Date().toISOString();
 store.setMeta("started_at", startedAt);
 
-const client = new SandboxClient({ baseUrl: process.env.HACKATHON_API_URL!, apiKey: process.env.HACKATHON_API_KEY! });
 // Senaryo denemesi: SANDBOX_SCENARIO_ID=sc_08 ONLY_LEADS=lead_014 npm start -- --once
 const scenarioId = process.env.SANDBOX_SCENARIO_ID || undefined;
 const onlyLeads = process.env.ONLY_LEADS ? process.env.ONLY_LEADS.split(",").map((s) => s.trim()).filter(Boolean) : undefined;
@@ -64,12 +91,9 @@ const api = new RealApi(client, { startedAt: new Date(startedAt), scenarioId, sc
 // çalıştırılmış bir çalışmaya boş hafızayla başlamak, herkese ilk kez yazıyormuş gibi davranmak demektir:
 // müşteriler aynı teklifi ikinci kez alır, vazgeçmiş müşteriye yeniden yazılmaya çalışılır.
 if (store.all<{ n: number }>("SELECT COUNT(*) AS n FROM decisions")[0].n === 0 && !process.argv.includes("--takeover")) {
-  const me = await client.me();
-  const state = (await client.runState(String((me as Record<string, unknown>).run_id))) as { counts?: Record<string, unknown>; quotes?: { items?: unknown[] } };
-  const count = (group: unknown) => Object.values((group ?? {}) as Record<string, number>).reduce((sum, n) => sum + Number(n), 0);
-  const messages = count(state.counts?.messages_by_status);
-  const calls = count(state.counts?.simulations_by_state);
-  const quotes = state.quotes?.items?.length ?? 0;
+  const messages = countAll(state0.counts?.messages_by_status);
+  const calls = countAll(state0.counts?.simulations_by_state);
+  const quotes = state0.quotes?.items?.length ?? 0;
   if (messages + calls + quotes > 0) {
     console.error(
       [

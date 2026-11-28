@@ -57,6 +57,38 @@ const GUARANTEE_WORD = [/garanti/u, /guarantee/u, /warrant(?:y|ee)/u];
 // "repeat_question_budget" diye işaretledi ("bütçenizin nasıl olduğunu öğrenebilir miyim?").
 const BUDGET_QUESTION = /[^.!?\n]*(?:bütçe|butce|budget)[^.!?\n]*\?/iu;
 
+/**
+ * Olumsuz cümledeki "garanti" kelimesini aynı anlama gelen izinli söze çevirir ("garanti değil" → "kesin değil").
+ * Müşteri "garanti mi?" diye sorduğunda model kelimeyi neredeyse her zaman yineliyor; 29 Kasım taramasında 234
+ * konuşmada 70 taslak bu yüzden reddedilip yeniden yazdırıldı (görüşmede birkaç saniyelik bekleme) ve biri
+ * "öğrenip yazacağım" şablonuna düştü. Yalnızca olumsuz, kalıplaşmış ifadeler çevrilir; geri kalan her kullanım
+ * denetime takılmaya devam eder.
+ */
+const SOFTEN: [RegExp, string][] = [
+  [/garanti(?:li)?\s+değil/giu, "kesin değil"],
+  [/garantisi\s+yok/giu, "kesinliği yok"],
+  [/garanti\s+yok/giu, "kesinlik yok"],
+  [/garanti\s+olmadığı/giu, "kesin olmadığı"],
+  [/garanti\s+olmayan/giu, "kesin olmayan"],
+  [/garanti(?:si)?\s+(?:edil|veril)(?:miyor|mez|emez|memektedir)/giu, "kesin değil"],
+  [/\b(is|are)\s+not\s+guaranteed/giu, "$1 not certain"],
+  [/\b(is|are)n['’]t\s+guaranteed/giu, "$1n't certain"],
+  [/\bnot\s+guaranteed/giu, "not certain"],
+  [/\b(can(?:not|['’]t)|won['’]t|don['’]t|do\s+not|will\s+not)\s+guarantee\b/giu, "$1 promise"],
+  [/\bno\s+guarantees?\b/giu, "no certainty"],
+];
+export function softenGuaranteeWord(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of SOFTEN) {
+    out = out.replace(pattern, (match, ...groups) => {
+      const filled = replacement.replace("$1", typeof groups[0] === "string" ? groups[0] : "");
+      // Cümle başındaki büyük harf korunur.
+      return /^\p{Lu}/u.test(match) ? filled.charAt(0).toLocaleUpperCase("tr") + filled.slice(1) : filled;
+    });
+  }
+  return out;
+}
+
 export function checkClaims(text: string): GuardResult {
   const lowered = [text.toLowerCase(), text.toLocaleLowerCase("tr")];
   if (GUARANTEE_WORD.some((pattern) => lowered.some((v) => pattern.test(v)))) {

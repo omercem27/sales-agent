@@ -44,6 +44,7 @@ import {
   checkRoleQuestion,
   detectStopRequest,
   listsRoleOptions,
+  softenGuaranteeWord,
   stripQuoted,
   type TicketContext,
 } from "../guard/index.ts";
@@ -79,7 +80,21 @@ const ELIGIBILITY_WAIT_MS = 1500;
 /** Tip bilinmiyorken bu aksiyonların mesajı tip sorusuyla biter. */
 const ASK_ROLE_WITH = ["answer", "handle_objection", "follow_up", "first_touch"];
 /** Bir görüşmede bizim en çok kaç cümle kuracağımız (sunucu sınırı 40 tur ya da 10 dakika). */
-const MAX_CALL_TURNS = 10;
+const MAX_CALL_TURNS = 14;
+
+const CHANNEL_TR: Record<string, string> = { whatsapp: "WhatsApp", email: "e-posta", voice: "telefon" };
+
+/**
+ * Müşterinin telefonu açarken söylediği şey yalnızca bir selam mı ("Evet, buyrun.", "Merhaba, dinliyorum.")?
+ * Selam dışında tek bir cümle bile varsa ("Çok vaktim yok, kısa tutabilir miyiz?") müşteri bir şey söylemiştir
+ * ve ilk sözümüz ona karşılık olmalıdır: hazır açılışı okuyunca yapay müşteri "sorularıma cevap alamıyorum"
+ * deyip görüşmeyi bırakıyor (29 Kasım taraması).
+ */
+const GREETING_ONLY =
+  /^(?:(?:merhaba(?:lar)?|selam(?:lar)?|alo|evet|buyrun|buyurun|efendim|dinliyorum|sizi dinliyorum|konuşabiliriz|müsaitim|iyi günler|aradığınız için teşekkür(?:ler| ederim)|teşekkür(?:ler| ederim)|hello|hi|hey|yes|go ahead|speaking|i am listening|i'm listening|thanks for calling|thank you for calling|sure|we can talk)[\s,!.;:]*)+$/iu;
+export function onlyGreeting(text: string): boolean {
+  return GREETING_ONLY.test(text.replace(/[’‘]/gu, "'").trim());
+}
 
 /** Yazılı kanal: müşterinin tercih ettiği, yoksa konuşmanın sürdüğü, o da kapalıysa açık olan ilki. */
 function pickMessageChannel(lead: Lead, current?: Channel): MessageChannel | undefined {
@@ -106,6 +121,8 @@ type Trigger = {
   situation?: string[];
   /** Hangi biletin doğru olduğu müşteriye soruluyor: cevap gelene kadar teklif yenilenmez. */
   holdOffer?: boolean;
+  /** Görüşme kapandıktan sonra işlenen son müşteri sözü: karşılığı görüşmenin yazılı takibidir. */
+  afterCall?: boolean;
   /** Tablonun kararı yerine bu aksiyon uygulanır (ör. uygunluk onayı gelince teklif). */
   force?: { action: string; ruleId: string; ruleName: string; situation: string[] };
 };
@@ -192,6 +209,17 @@ export async function handleDayTick(deps: Deps, leadId: string, today: number): 
 /** Mesaj dışındaki olaylar. Aynı olay tekrar gelirse bir kere işlenir. */
 export async function handleSystemEvent(deps: Deps, event: ApiEvent, today: number): Promise<void> {
   const { store } = deps;
+  // Sunucunun kaydettiği "yazmayın": bizim anlama adımımız kaçırmış olsa bile kanal kapanır. Sunucudaki kayıt
+  // ile bizimki ayrışırsa bir sonraki mesaj izin ihlali olur; bu yüzden olay her zaman uygulanır.
+  if (event.kind === "consent") {
+    if (!store.firstTime(event.eventId)) return;
+    const current = store.getLead(event.leadId);
+    const consent =
+      event.scope === "all" || !event.channel ? { voice: false, whatsapp: false, email: false } : { ...current.consent, [event.channel]: false };
+    const closed = !Object.values(consent).some(Boolean);
+    store.saveLead({ ...current, consent, ...(closed && !current.orderId ? { stage: "lost" as const } : {}) });
+    return;
+  }
   if (event.kind !== "eligibility" || !store.firstTime(event.eventId)) return;
 
   let lead = store.getLead(event.leadId);
@@ -298,6 +326,74 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
     if (pricePush || nothingChanged) obligated.action = "negotiate";
   }
   if (decision) lead = applyEffects(lead, decision, { policy, today: t.today, channel: contextChannel, understanding: u });
+
+  // --- Müşteri bir şey istedi ya da söyledi ve tablo "bekle" dedi: sessiz kalınacak yer mi? -----------------
+  // Yapay müşteri de gerçek müşteri de isteğinin duyulduğunu bilmek ister ("Detayları WhatsApp'tan gönderip
+  // göndermeyeceğinizi söylemediniz", "Sorularıma cevap alamıyorum, şimdilik vazgeçiyorum"). Vazgeçen, sinirli
+  // ya da "hayır" diyen müşteride ise susmak doğrudur; o durumlar burada dokunulmadan kalır.
+  const calm =
+    decision !== undefined &&
+    u !== undefined &&
+    u.tone !== "irritated" &&
+    u.contact !== "stop_all" &&
+    u.contact !== "stop_channel" &&
+    u.contact !== "slow_down" &&
+    u.contact !== "later" &&
+    u.purchase !== "explicit_no" &&
+    u.purchase !== "leaning_no" &&
+    !["empty", "auto_reply", "garbled", "off_topic"].includes(u.quality) &&
+    lead.stage !== "lost";
+  const wantsChannel = u?.contact === "switch_channel" ? (u.requestedChannel ?? lead.preferredChannel) : undefined;
+  const wantedName = wantsChannel && wantsChannel !== "voice" ? CHANNEL_TR[wantsChannel] : undefined;
+  if (calm && u && t.inCall) {
+    if (obligated.action === "wait") {
+      // Görüşmede susmak telefonu müşterinin yüzüne kapatmaktır. Kısa bir karşılık verilir ve görüşme sürer:
+      // müşteri çoğu zaman bir sonraki sorusuna geçer ve teklif aynı görüşmede konuşulur.
+      // Fiyata itiraz eden müşteriye "özet göndereceğim" denmez: teklif yoksa net fiyat söylenir, varsa pazarlık
+      // argümanı. (Tablo bu itirazı "düşüneceğim" sayıp beklemeyi seçebiliyor; görüşmede beklemek cevapsızlıktır.)
+      const priceObjection = primaryCondition(u) === "price" && !wantedName;
+      obligated.action = priceObjection
+        ? quote
+          ? "negotiate"
+          : segmentOf(lead)
+            ? "quote_and_offer"
+            : "handle_objection"
+        : quote && u.contact === "no_request" && u.purchase === "no_signal"
+          ? "ask_confirmation"
+          : "acknowledge";
+      if (obligated.action === "acknowledge") {
+        situation.push(
+          wantedName
+            ? `Tabii, ayrıntıları ${wantedName} üzerinden gönderiyorum.`
+            : u.purchase === "deferred" || u.purchase === "conditional_yes"
+              ? "Tabii, acele yok; konuştuklarımızın özetini yazılı olarak gönderiyorum, rahatça bakarsınız."
+              : "Anladım; konuştuklarımızın özetini yazılı olarak da gönderiyorum.",
+        );
+      }
+      notes.push("görüşmede sessiz kalınmadı");
+    } else if (wantedName) {
+      // Cevap verilecek başka bir şey de var: isteği yine de ilk cümlede karşılanır.
+      situation.push(`Tabii, ayrıntıları ${wantedName} üzerinden gönderiyorum.`);
+    }
+  } else if (calm && u && !t.inCall && t.event === "customer_message") {
+    const plain = ["wait", "answer", "acknowledge", "inform"].includes(obligated.action);
+    // Yazılı kanalda "ayrıntıları şuradan gönderin" diyen ya da görüşmeyi böyle bir sözle kapatan müşteriye
+    // içi boş bir özet gitmez: teklif varsa son hâli, yoksa ve tipi belliyse teklifin kendisi gider.
+    const asksDetails = wantsChannel !== undefined && obligated.action === "wait";
+    if (!lead.orderId && plain && (asksDetails || t.afterCall) && (obligated.action !== "acknowledge" || t.afterCall)) {
+      const upgraded = quote ? "ask_confirmation" : segmentOf(lead) ? "quote_and_offer" : obligated.action === "wait" ? "inform" : obligated.action;
+      if (upgraded !== obligated.action) {
+        obligated.action = upgraded;
+        notes.push(asksDetails ? "ayrıntılar istenen kanaldan gönderiliyor" : "görüşme sonrası takip teklifi taşıyor");
+      }
+    } else if (lead.orderId && asksDetails) {
+      obligated.action = "answer";
+      situation.push("Siparişiniz kayıtlı; ödeme alınmadı.");
+    }
+  }
+  // Müşteri az önce vaktinin az olduğunu söyledi: karşılığın ilk sözü bunu duyduğumuzu gösterir.
+  if (u?.brief && calm) situation.unshift("Tabii, kısa tutuyorum.");
+
   const layer = decision?.layer ?? 3;
   const hasMessage = policy.actions[obligated.action]?.message ?? false;
 
@@ -473,6 +569,11 @@ async function onRefusal(deps: Deps, lead: Lead, quote: Quote | undefined, failu
     case "HOLD_EXPIRED":
     case "QUOTE_STALE":
     case "QUOTE_NOT_FOUND":
+      // "Teklif tüketildi" siparişin zaten açıldığı anlamına gelebilir (cevabı kaybolan onay isteği). Yeni teklif
+      // çıkarıp ikinci bir siparişe yürümeden önce sunucuya bakılır.
+      if (step !== "teklif" && (await api.orderedLeadIds().catch(() => [] as string[])).includes(lead.id)) {
+        return { ...base, lead: { ...lead, orderId: lead.orderId ?? `server:${quote?.id ?? "order"}`, stage: "ordered" }, fallback: "answer", situation: ["Siparişiniz kaydedildi; ödeme alınmadı."], notes: [`${step}: ${failure.code}; sipariş sunucuda zaten var`] };
+      }
       if (quote?.id) store.expireQuote(quote.id);
       return { ...base, lead: { ...lead, activeQuoteId: undefined }, fallback: "requote", quoteGone: true };
     case "TIER_SOLD_OUT":
@@ -918,11 +1019,19 @@ async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): P
     return base.ok && needsRole ? checkRoleQuestion(text) : base;
   };
 
-  let text = await deps.brain.compose(input);
+  // Olumsuz cümledeki "garanti" kelimesi denetimden önce izinli karşılığına çevrilir (guard/claims.ts).
+  // Telefonda "yazıyorum" denmez: model yazılı kanal alışkanlığıyla söylüyor; yeniden yazdırmak görüşmede
+  // birkaç saniye bekletir, bu yüzden kalıp yerinde düzeltilir.
+  const spoken = (text: string) =>
+    input.channel === "voice"
+      ? text.replace(/(ekibinden|adına|tarafından)\s+yazıyorum/giu, "$1 arıyorum").replace(/\byazıyorum\b/giu, "gönderiyorum")
+      : text;
+  const write = async (i: ComposeInput) => spoken(softenGuaranteeWord(await deps.brain.compose(i)));
+  let text = await write(input);
   let result = check(text);
   if (!result.ok) {
     notes.push(`taslak reddedildi (${result.rule}), yeniden yazdırıldı`);
-    text = await deps.brain.compose({ ...input, rejected: { text, rule: result.rule, detail: result.detail } });
+    text = await write({ ...input, rejected: { text, rule: result.rule, detail: result.detail } });
     result = check(text);
   }
   if (!result.ok) {
@@ -959,6 +1068,14 @@ async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): P
           ok: false,
           rule: "order_state_as_is",
           detail: "Sipariş kaydedildi ve kesin; organizatör onayı beklediğini ya da onaylandıktan sonra kesinleşeceğini söyleme. Yalnızca şunu söyle: sipariş kaydedildi, ödeme alınmadı.",
+        };
+      }
+      // Sipariş teyidi bir sorudan ibaret olmaz: müşteri "evet" dedi, sipariş açıldı; yeniden onay istenmez.
+      if (input.action === "confirm_order" && /\?/u.test(draft)) {
+        return {
+          ok: false,
+          rule: "order_confirmation_is_final",
+          detail: "Sipariş açıldı. Mesajda soru sorma, yeniden onay ya da teyit isteme. Yalnızca şunu söyle: sipariş kaydedildi (bilet, adet, tutar) ve ödeme alınmadı.",
         };
       }
       // Tutulamayacak söz: dönecek bir mekanizmamız yok.
@@ -1009,7 +1126,7 @@ async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): P
     };
     const first = soft(text);
     if (!first.ok) {
-      const retry = await deps.brain.compose({ ...input, rejected: { text, rule: first.rule, detail: first.detail } });
+      const retry = await write({ ...input, rejected: { text, rule: first.rule, detail: first.detail } });
       if (retry !== text && check(retry).ok && soft(retry).ok) {
         notes.push(`üslup (${first.rule}): yeniden yazdırıldı`);
         text = retry;
@@ -1076,6 +1193,7 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
       customerText,
       ourMessages,
       inCall: mode.inCall,
+      afterCall: !mode.inCall,
       callOpening: mode.opening,
       situation: claim.situation,
       holdOffer: claim.holdOffer,
@@ -1094,7 +1212,7 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
     const glance = await understand(deps, lead, own, store.ourRecentMessages(lead.id));
     // Yalnızca bir selam ("Evet, buyrun.") değilse müşteri bir şey söylemiştir: kendini anlatmış, vaktinin az
     // olduğunu söylemiş ya da bir şey sormuştur. Hazır açılışı okumak o sözü duymamak olur.
-    const moreThanGreeting = own.split(/(?<=[.!?])\s+/u).filter((part) => part.trim().length > 0).length > 1;
+    const moreThanGreeting = !onlyGreeting(own);
     const hasSomethingToAnswer =
       moreThanGreeting ||
       glance.questions.length > 0 ||
@@ -1110,6 +1228,7 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
     }
   }
 
+  let acknowledgements = 0;
   for (let turn = 0; turn < MAX_CALL_TURNS; turn++) {
     const reply = await api.say({ callId, text: saying.text!, idempotencyKey: `${callId}:t${turn}` });
     store.addCallTurn({ key: `${callId}:t${turn}`, leadId: lead.id, day: today, from: "us", text: saying.text!, action: saying.action });
@@ -1127,6 +1246,9 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
     const thought = await respond(reply.customerText, key, { inCall: true });
     // Söylenecek bir şey yoksa (bekle, kanal kapandı) görüşme uzatılmaz.
     if (thought.text === null) break;
+    // Üst üste üçüncü "tabii, gönderiyorum" söylenmez: konuşma ilerlemiyorsa yazılı takibe bırakılır.
+    acknowledgements = thought.action === "acknowledge" ? acknowledgements + 1 : 0;
+    if (acknowledgements > 2) break;
     saying = thought;
   }
 
@@ -1240,6 +1362,18 @@ async function syncCrm(deps: Deps, lead: Lead, u: Understanding | undefined, tri
     await deps.api.updateLead({ leadId: lead.id, ...update, idempotencyKey: `${lead.id}:crm:${trigger}` });
     return forward ? { ...lead, crmStage: target } : lead;
   } catch (error) {
+    // Sunucu aşamayı yalnızca ileri götürür ("Cannot move from booked to qualified"). Bizim bildiğimiz aşama
+    // sunucudakinden gerideyse bütün güncelleme reddedilir ve çekince, bütçe, dil de yazılmamış olur. Aşama
+    // çıkarılıp bir kere daha denenir; aşama bizde de ileri alınır ki aynı ret her mesajda yinelenmesin.
+    const { stage: _stage, ...rest } = update as { stage?: string } & Record<string, unknown>;
+    if (forward && /VALIDATION/.test(error instanceof Error ? error.message : String(error))) {
+      try {
+        if (Object.keys(rest).length > 0) await deps.api.updateLead({ leadId: lead.id, ...rest, idempotencyKey: `${lead.id}:crm:${trigger}:fields` });
+        return { ...lead, crmStage: target };
+      } catch {
+        // aşağıda kayda geçer
+      }
+    }
     // CRM yazılamadı: satış akışı sürer, kayıt incelenmek üzere işaretlenir.
     deps.store.logDecision({
       leadId: lead.id,

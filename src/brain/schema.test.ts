@@ -364,3 +364,42 @@ describe("anlama test seti ve puanlama", () => {
     assert.equal(scoreCase({ purchase: "explicit_yes" }, u)[0].ok, false);
   });
 });
+
+describe("kelime ağları: fiyat isteği ve vazgeçme (29 Kasım taraması)", async () => {
+  const { asksPrice } = await import("./schema.ts");
+  test("fiyat ya da teklif isteyen cümleler fiyat isteğidir", () => {
+    for (const text of [
+      "Bana net fiyatı içeren bir teklif gönderebilir misiniz?",
+      "Tekrar edeyim: Fiyatı net bir rakamla söyler misiniz?",
+      "Fiyat ne kadar? Bir indirim var mı?",
+      "Herhangi bir indirim ya da kampanya için uygun muyum?",
+      "How much is it? Is there any discount?",
+      "Am I eligible for any discount or campaign?",
+      "Could you send me a quote with the exact price?",
+    ]) {
+      assert.equal(asksPrice(text), true, text);
+      assert.ok(sanitize(raw({ requests: [] }), text, undefined).requests.includes("price"), text);
+    }
+  });
+  test("fiyat sormayan cümleler fiyat isteği sayılmaz", () => {
+    for (const text of [
+      "Bilet fiyatı bana biraz yüksek geliyor.",
+      "Etkinlik ne kadar sürüyor?",
+      "Garanti olmadığını açıkça söylemeniz güven verdi.",
+      "Lütfen ayrıntıları e-posta ile gönderin.",
+    ]) {
+      assert.equal(asksPrice(text), false, text);
+    }
+  });
+  test('"bu fiyat uygun, alıyorum" fiyat sorusu değildir: temiz evet bozulmaz', () => {
+    const text = "Net fiyat uygun. Evet, almak istiyorum, devam edelim.";
+    const quote = { id: "q", leadId: "l", ticketType: "pass_founder", amount: 231.2, currency: "USD", status: "active" } as Quote;
+    const u = sanitize(raw({ purchase: "explicit_yes", refersToQuote: "this_quote", evidence: { purchase: "Evet, almak istiyorum", contact: null, segment: null } }), text, quote);
+    assert.equal(u.purchase, "explicit_yes");
+    assert.ok(!u.requests.includes("price"));
+  });
+  test('"sorularıma cevap alamıyorum, şimdilik vazgeçiyorum" olumlu sinyal sayılmaz', () => {
+    const u = sanitize(raw({ purchase: "no_signal" }), "I am not getting answers to my questions, so I will pass for now. Take care.", undefined);
+    assert.equal(u.purchase, "leaning_no");
+  });
+});

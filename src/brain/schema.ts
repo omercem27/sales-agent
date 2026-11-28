@@ -150,8 +150,23 @@ export function emojiOnly(text: string): boolean {
   return /^[\s\p{P}]*$/u.test(rest);
 }
 
+/**
+ * Fiyat ya da teklif isteyen cümleler. Model "Bana net fiyatı içeren bir teklif gönderebilir misiniz?" sorusunu
+ * düz bir bilgi sorusu sayabiliyor; o zaman agent "elimde teklif yok" diyor ve müşteri soruyu yineliyor
+ * (29 Kasım taraması). Kelime ağı modelle birlikte çalışır: biri yakalarsa istek fiyat isteğidir.
+ */
+const ASKS_PRICE =
+  /net\s+(?:bir\s+)?(?:fiyat|rakam|tutar)|(?:fiyat|ücret|tutar)\S*\s+(?:\S+\s+){0,2}(?:ne\s+kadar|nedir|kaç)|kaç\s+(?:para|dolar|lira|tl)\b|teklif\S*\s+(?:\S+\s+){0,2}(?:gönder|yolla|ilet|hazırla|alabilir)|(?:indirim|kampanya)\S*\s+(?:\S+\s+){0,3}(?:var\s+mı|uygun\s+mu|olur\s+mu|yapabilir)|how\s+much\b|what(?:['’]s|\s+is)\s+the\s+(?:price|cost)|(?:send|share|give)\s+(?:me\s+)?(?:\S+\s+){0,4}(?:quote|offer|price)\b|\bany\s+discounts?\b|eligible\s+for\s+(?:\S+\s+){0,3}(?:discount|campaign)|is\s+there\s+(?:a|any)\s+(?:discount|campaign)/iu;
+export function asksPrice(text: string): boolean {
+  return ASKS_PRICE.test(text);
+}
+
+/** "Sorularıma cevap alamıyorum, şimdilik vazgeçiyorum": açık bir "yazmayın" değil, ama satın alma yönünde de değil. */
+const WALKS_AWAY = /\bpass\s+for\s+now\b|not\s+getting\s+answers|şimdilik\s+(?:geçiyorum|vazgeçiyorum|pas\b|kalsın|istemiyorum)|cevap\s+alamıyorum/iu;
+
 export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | undefined): Understanding {
   let purchase = raw.purchase;
+  if (WALKS_AWAY.test(text) && purchase !== "explicit_no") purchase = "leaning_no";
   let refersToQuote = raw.refersToQuote;
 
   // Net evet yalnızca belirli bir teklifin kabulüdür. Teklif yoksa en fazla olumlu sinyaldir
@@ -188,6 +203,8 @@ export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | und
   // (gün, kişi sayısı) zaten `facts` ile kayda girer; "değişiklik" sayılırsa gereksiz yere yeniden teklif aranır.
   const requests = new Set<(typeof REQUESTS)[number]>(raw.requests.filter((r) => r !== "change" || quote !== undefined));
   for (const q of questions) requests.add(QUESTION_KINDS[q.kind]);
+  // "Bu fiyat uygun, alıyorum" bir fiyat sorusu değildir: net evette ağ çalışmaz.
+  if (raw.purchase !== "explicit_yes" && asksPrice(text)) requests.add("price");
 
   return {
     quality: raw.quality,

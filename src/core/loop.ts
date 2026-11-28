@@ -97,7 +97,7 @@ export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<Day
 
   // 3. Organizatör kararları (uygunluk) ve müşteri mesajları: cevap verenler önce işlenir.
   for (const event of events) {
-    if (event.kind === "eligibility") await isolated(event.leadId, () => handleSystemEvent(deps, event, today));
+    if (event.kind === "eligibility" || event.kind === "consent") await isolated(event.leadId, () => handleSystemEvent(deps, event, today));
   }
   // İmleç, olaylar kaydedildikten ve sistem olayları işlendikten sonra ilerletilir: arada çökersek
   // aynı olaylar yeniden gelir ve tekrar kontrolü onları ayıklar.

@@ -111,6 +111,8 @@ function toCountry(lead: Json): string | undefined {
 /** İzin alanı sözleşmede "permissions" olarak geçiyor; biçimi belgede yok. Emin olunamayan kanal KAPALI sayılır. */
 function toConsent(lead: Json): Lead["consent"] {
   const p = first(lead, "permissions", "consent", "channel_consent") ?? {};
+  // Müşteri bütün temasları kapattıysa tek tek kanalların ne dediği önemli değil.
+  if (p.opted_out_all === true) return { voice: false, whatsapp: false, email: false };
   const allowed = (...names: string[]) => {
     const value = first(p, ...names);
     if (typeof value === "boolean") return value;
@@ -119,6 +121,26 @@ function toConsent(lead: Json): Lead["consent"] {
     return false;
   };
   return { voice: allowed("voice", "call", "ai_to_ai_voice"), whatsapp: allowed("whatsapp"), email: allowed("email") };
+}
+
+/**
+ * 29 Kasım'da sunucu müşteri kaydını sadeleştirdi: izinler ve CRM aşaması artık `GET /leads` cevabında değil,
+ * `GET /runs/{run_id}/state` içinde (`leads: [{lead_id, deal_stage, permissions}]`). İkisi burada birleştirilir.
+ * Kayıt kendi içinde izin taşıyorsa (eski biçim) o korunur. Durumda izni bulunmayan müşterinin kanalları
+ * kapalı sayılır: izinsiz temas, ulaşamamaktan pahalıdır.
+ */
+export function withRunState(leads: Json[], state: Json | undefined): Json[] {
+  const rows: Json[] = Array.isArray(state?.leads) ? state.leads : [];
+  const byId = new Map(rows.map((row) => [String(first(row, "lead_id", "id")), row]));
+  return leads.map((lead) => {
+    const row = byId.get(String(first(lead, "lead_id", "id")));
+    if (!row) return lead;
+    return {
+      ...lead,
+      ...(lead.permissions === undefined && row.permissions !== undefined ? { permissions: row.permissions } : {}),
+      ...(lead.deal_stage === undefined && row.deal_stage !== undefined ? { deal_stage: row.deal_stage } : {}),
+    };
+  });
 }
 
 export function toLeadSeed(lead: Json): LeadSeed {
@@ -209,6 +231,14 @@ export function toEvent(event: Json): ApiEvent {
     const data = event.payload ?? event.request ?? event.data ?? event;
     return { kind: "eligibility", eventId, leadId, tierId: first(data, "tier_id"), approved: type.endsWith("approved") };
   }
+  if (type === "consent.revoked" && leadId) {
+    // payload: { scope: "channel" | "all", channel: "voice" | "whatsapp" | "email" }
+    const raw = String(first(payload, "channel") ?? "").toLowerCase();
+    const channel = raw.includes("whatsapp") ? "whatsapp" : raw.includes("mail") ? "email" : raw.includes("voice") || raw.includes("call") ? "voice" : undefined;
+    // Kanal okunamadıysa temkinli yön: bütün kanallar kapalı sayılır.
+    const scope = payload.scope === "channel" && channel ? "channel" : "all";
+    return { kind: "consent", eventId, leadId, scope, ...(scope === "channel" ? { channel } : {}) };
+  }
   return { kind: "other", eventId, type, leadId };
 }
 
@@ -247,10 +277,20 @@ export class RealApi implements SalesApi {
   }
 
   async listLeads(): Promise<LeadSeed[]> {
-    const seeds = (await this.client.leads()).map(toLeadSeed);
+    const seeds = (await this.rawLeads()).map(toLeadSeed);
     return this.blankLeads
       ? seeds.map((s) => ({ id: s.id, region: "OTHER" as const, consent: s.consent, ...(this.assumeSegment ? { segment: this.assumeSegment } : {}) }))
       : seeds;
+  }
+
+  /** Müşteri kayıtları, çalışmanın durumundaki izin ve aşama bilgisiyle birleştirilmiş hâlde. */
+  async rawLeads(): Promise<Json[]> {
+    const leads = (await this.client.leads()) as Json[];
+    // Kayıtlar izinleri zaten taşıyorsa (eski biçim) durum ayrıca okunmaz.
+    if (leads.length > 0 && leads.every((lead) => lead.permissions !== undefined)) return leads;
+    const runId = String(((await this.client.me()) as Json).run_id ?? "");
+    const state = runId ? await this.client.runState(runId) : undefined;
+    return withRunState(leads, state);
   }
 
   async orderedLeadIds(): Promise<string[]> {

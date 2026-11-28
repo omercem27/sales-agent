@@ -121,6 +121,11 @@ const OFFERS = ["quote_and_offer", "requote"];
 export class Store {
   readonly db: DatabaseSync;
 
+  /** Dosyayı kapatır (hafıza dosyası değiştirilecekse). */
+  close(): void {
+    this.db.close();
+  }
+
   constructor(path = ":memory:") {
     this.db = new DatabaseSync(path);
     this.db.exec(SCHEMA);

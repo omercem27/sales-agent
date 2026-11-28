@@ -9,7 +9,7 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { toCampaign, toLeadSeed, toTier } from "../src/core/real-api.ts";
+import { toCampaign, toLeadSeed, toTier, withRunState } from "../src/core/real-api.ts";
 import { SandboxClient } from "../src/core/sandbox-client.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -34,8 +34,12 @@ const campaigns = await client.campaigns();
 show("İlk kampanya, sunucudan geldiği gibi", campaigns.data[0]);
 show("Kampanyalar, bizim okuduğumuz", campaigns.data.map(toCampaign));
 
-const leads = await client.leads();
-show("İlk müşteri, sunucudan geldiği gibi", leads[0]);
+const rawLeads = await client.leads();
+show("İlk müşteri, sunucudan geldiği gibi", rawLeads[0]);
+// İzinler ve CRM aşaması çalışmanın durumunda (GET /runs/{id}/state); kayıtla burada birleştirilir.
+const state = await client.runState(String((me as Record<string, unknown>).run_id));
+show("Çalışma durumundaki ilk müşteri (izinler, aşama)", (state.leads ?? [])[0]);
+const leads = withRunState(rawLeads, state);
 const seeds = leads.map(toLeadSeed);
 show("İlk üç müşteri, bizim okuduğumuz", seeds.slice(0, 3).map(({ profile: _profile, ...rest }) => rest));
 

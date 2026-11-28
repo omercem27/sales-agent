@@ -280,3 +280,34 @@ describe("gerçek olay biçimi (28 Kasım'da /events cevabından)", () => {
     assert.equal(toEvent({ event_id: "e2", event_type: "simulation.turn", lead_id: "l1", payload: { text: "x", speaker: "customer" } }).kind, "other");
   });
 });
+
+describe("izinler ve aşama çalışma durumundan okunur (29 Kasım API değişikliği)", async () => {
+  const { withRunState, toLeadSeed } = await import("./real-api.ts");
+  const lead = { id: "lead_014", name: "Elif Demir", segment: "founder", location: { country: "US" } };
+  test("kayıtta izin yoksa durumdaki izin ve aşama eklenir", () => {
+    const state = { leads: [{ lead_id: "lead_014", deal_stage: "proposal_sent", permissions: { voice: true, whatsapp: false, email: true, opted_out_all: false } }] };
+    const seed = toLeadSeed(withRunState([lead], state)[0]);
+    assert.deepEqual(seed.consent, { voice: true, whatsapp: false, email: true });
+    assert.equal(seed.crmStage, "proposal_sent");
+  });
+  test("durumda bulunmayan müşterinin kanalları kapalı sayılır", () => {
+    assert.deepEqual(toLeadSeed(withRunState([lead], { leads: [] })[0]).consent, { voice: false, whatsapp: false, email: false });
+    assert.deepEqual(toLeadSeed(withRunState([lead], undefined)[0]).consent, { voice: false, whatsapp: false, email: false });
+  });
+  test("bütün temasları kapatan müşteriye hiçbir kanal açık değildir", () => {
+    const state = { leads: [{ lead_id: "lead_014", permissions: { voice: true, whatsapp: true, email: true, opted_out_all: true } }] };
+    assert.deepEqual(toLeadSeed(withRunState([lead], state)[0]).consent, { voice: false, whatsapp: false, email: false });
+  });
+});
+
+describe("sunucunun kaydettiği 'yazmayın' olayı (consent.revoked)", async () => {
+  const { toEvent } = await import("./real-api.ts");
+  test("tek kanal", () => {
+    const event = toEvent({ event_id: "evt_50", event_type: "consent.revoked", lead_id: "lead_005", payload: { scope: "channel", channel: "voice" } });
+    assert.deepEqual(event, { kind: "consent", eventId: "evt_50", leadId: "lead_005", scope: "channel", channel: "voice" });
+  });
+  test("bütün kanallar; kanal okunamazsa da temkinli yön: hepsi", () => {
+    assert.deepEqual(toEvent({ event_id: "e1", event_type: "consent.revoked", lead_id: "l", payload: { scope: "all" } }), { kind: "consent", eventId: "e1", leadId: "l", scope: "all" });
+    assert.deepEqual(toEvent({ event_id: "e2", event_type: "consent.revoked", lead_id: "l", payload: { scope: "channel", channel: "fax" } }), { kind: "consent", eventId: "e2", leadId: "l", scope: "all" });
+  });
+});

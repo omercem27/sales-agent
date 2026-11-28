@@ -13,6 +13,8 @@ export type SandboxClientOptions = {
   /** sbx_team_… ; .env içindeki HACKATHON_API_KEY. */
   apiKey: string;
   fetch?: FetchLike;
+  /** Tek bir isteğin en çok kaç milisaniye bekleneceği (varsayılan 30 saniye). */
+  timeoutMs?: number;
   /** Yeniden denenebilir hatalarda (429, 5xx) en çok kaç tekrar. */
   maxRetries?: number;
   /** Testlerde beklemeyi atlamak için. */
@@ -93,6 +95,7 @@ export class SandboxClient {
   private readonly fetchImpl: FetchLike;
   private readonly maxRetries: number;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly timeoutMs: number;
   /** Son cevaptaki X-RateLimit-* başlıkları; kota takibi için. */
   rateLimit: Record<string, string> = {};
 
@@ -102,6 +105,7 @@ export class SandboxClient {
     this.fetchImpl = options.fetch ?? ((url, init) => fetch(url, init));
     this.maxRetries = options.maxRetries ?? 4;
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.timeoutMs = options.timeoutMs ?? Number(process.env.SANDBOX_TIMEOUT_SECONDS ?? 30) * 1000;
   }
 
   private async request<T>(method: string, path: string, options: RequestOptions = {}): Promise<{ data: T; headers: Headers }> {
@@ -121,6 +125,9 @@ export class SandboxClient {
           method,
           headers,
           body: options.body === undefined ? undefined : JSON.stringify(options.body),
+          // Cevabı hiç gelmeyen istek (sandbox'ın "kaybolan sipariş cevabı" hatası gibi) bir müşteriyi dakikalarca
+          // kilitlemesin: süre dolunca aynı Idempotency-Key ile yeniden denenir ve sunucu saklı cevabı döndürür.
+          signal: AbortSignal.timeout(this.timeoutMs),
         });
       } catch (error) {
         // Ağ kesintisi ("fetch failed"): geçicidir. Okumalar zaten tekrarlanabilir, yazmalar Idempotency-Key ile

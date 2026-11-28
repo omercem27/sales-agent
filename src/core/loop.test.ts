@@ -97,9 +97,13 @@ describe("21 günlük simülasyon", async () => {
   });
 
   test("görüşmede 'WhatsApp'tan yazın' diyen müşteri: takip WhatsApp'tan, doğru biletle sürdü", () => {
-    const channels = sentTo(api, "switcher").map((m) => m.channel);
+    const sent = sentTo(api, "switcher");
+    const channels = sent.map((m) => m.channel);
     assert.equal(channels[0], "voice");
-    assert.ok(channels.slice(1).length > 0 && channels.slice(1).every((c) => c === "whatsapp"), channels.join());
+    // İstek görüşmede sessizce geçilmez: "gönderiyorum" denir, sonra yazılı kanaldan sürer.
+    assert.match(sent.filter((m) => m.channel === "voice").at(-1)!.text, /WhatsApp üzerinden gönderiyorum/);
+    const written = channels.filter((c) => c !== "voice");
+    assert.ok(written.length > 0 && written.every((c) => c === "whatsapp"), channels.join());
     assert.deepEqual(api.calls.filter((c) => c.leadId === "switcher").map((c) => c.disposition), ["follow_up_requested"]);
     const [quote] = quoteOf(api, "switcher");
     assert.deepEqual([quote.ticketType, quote.amount], ["pass_community", 169]);

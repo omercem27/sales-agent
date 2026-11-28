@@ -50,7 +50,7 @@ const allowed = { amounts: tiers.map((t) => ({ value: t.priceUsd, currency: "USD
 
 // Ulaşılabilir müşteriler: ses izni açık, vazgeçmemiş. Her biri bir kişilik için bir kere kullanılır.
 type RawLead = { id: string; name?: string; permissions?: { voice?: boolean; opted_out_all?: boolean } };
-const leads = ((await client.leads()) as unknown as RawLead[]).filter((l) => l.permissions?.voice === true && l.permissions?.opted_out_all !== true);
+const leads = ((await api.rawLeads()) as unknown as RawLead[]).filter((l) => l.permissions?.voice === true && l.permissions?.opted_out_all !== true);
 const n = Math.min(count, leads.length);
 if (n < count) console.log(`Çalışmada ${leads.length} ulaşılabilir müşteri var; ${n} kişilik denenecek.`);
 

@@ -537,6 +537,11 @@ rules:
     when: { event: day_tick, stage: quoted }
     do: wait
 
+  - id: R515
+    name: Teklif önünde; müşteri yazdı ama soru, itiraz ya da karar yok ("anladım, teşekkürler")
+    when: { event: customer_message, quote: active, stage: [quoted, verbal_yes], fatigue: normal }
+    do: ask_confirmation      # kısa bir karşılık ve tek kapanış sorusu; sınır: confirmation_asks_per_quote
+
   # ---- Katman 9: tabloda karşılığı olmayan her şey -------------------------
   - id: R999
     name: Varsayılan

@@ -38,6 +38,13 @@ export type EventKnowledge = {
 
 const SEGMENT_NAMES: Record<string, string> = { founder: "kurucu", investor: "yatırımcı", operator: "profesyonel", student: "öğrenci" };
 
+/** Onay gerektiren bilet için organizatöre yapılan başvurunun durumu, modelin anlayacağı dille. */
+const ELIGIBILITY_TR: Record<string, string> = {
+  requested: "başvuru organizatöre iletildi, sonuç bekleniyor",
+  approved: "ONAYLANDI",
+  rejected: "organizatör onaylamadı",
+};
+
 function describeLead(lead: Lead): string {
   const segment = segmentOf(lead);
   const lines = [
@@ -54,6 +61,8 @@ function describeLead(lead: Lead): string {
     lead.keyObjection ? `CRM'de kayıtlı çekincesi: ${lead.keyObjection}` : "",
     lead.crmStage && lead.crmStage !== "new" ? `CRM aşaması: ${lead.crmStage} (daha önce temas kurulmuş)` : "",
     lead.guarded ? "Kendi işi hakkında bilgi vermek istemiyor." : "",
+    // Başvurunun gerçek durumu: model bunu bilmezse onaylanmış başvuruyu "henüz onaylanmadı" diye "düzeltebiliyor".
+    ...Object.entries(lead.eligibility ?? {}).map(([tierId, state]) => `Organizatöre başvuru (${tierId}): ${ELIGIBILITY_TR[state] ?? state}`),
   ];
   const crm = Object.entries(lead.crm ?? {}).map(([key, value]) => `- ${key}: ${value}`);
   if (crm.length > 0) lines.push(`CRM kaydındaki diğer bilgiler:\n${crm.join("\n")}`);
@@ -146,12 +155,15 @@ export class LlmBrain implements Brain {
 
   async compose(input: ComposeInput): Promise<string> {
     const history = input.history.map((m) => `${m.from === "us" ? "Biz" : "Müşteri"}: ${m.text}`).join("\n");
+    // Sipariş durumu her mesajda verilir: "beni kaydettiniz mi?" sorusuna doğru cevap ancak böyle verilebilir.
     const order =
       input.orderState === "pending_approval"
         ? "onay bekliyor: sipariş alındı ama organizatör onayı gelmeden kesinleşmedi"
         : input.orderState === "confirmed"
           ? "kaydedildi; ödeme alınmadı"
-          : "";
+          : input.lead.orderId
+            ? "müşterinin daha önce açılmış bir siparişi var"
+            : "SİPARİŞ YOK: müşteri henüz bilet almadı";
     const result = await this.llm.structured({
       kind: "compose",
       model: MODELS.compose,

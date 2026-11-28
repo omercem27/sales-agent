@@ -256,7 +256,8 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
 
   // --- Karar: tablo → yükümlülük → etkiler → sınırlar -------------------------
   const decision = t.force ? undefined : decide(policy, buildState(lead, ctx, u));
-  const obligated = decision ? withObligations(policy, decision, u) : { action: t.force!.action, mustAnswer: [] };
+  // Zorunlu kararda da (uygunluk sonucu gibi) müşterinin sorusu cevapsız kalmaz.
+  const obligated = decision ? withObligations(policy, decision, u) : { action: t.force!.action, mustAnswer: u?.questions ?? [] };
   // Pazarlık: teklif önündeyken fiyata yönelik her itiraz, karşı teklif ("200 olsa alırım") ve gerçekte hiçbir
   // şeyi değiştirmeyen "başka bir şey yapamaz mısınız" isteği aynı yere çıkar. Tablo bunlarda susmayı ya da
   // teklifi baştan sunmayı seçebilir; ikisi de pazarlıkta yanlıştır. Son söz söylendiyse tablo geçerli kalır.

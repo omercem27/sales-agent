@@ -274,6 +274,19 @@ describe("gerçek beyin: model cevap vermezse güvenli yol", () => {
     }
   });
 
+  test("yazan model her mesajda sipariş ve başvuru durumunu görür", async () => {
+    const compose = async (extra: Partial<Lead>) => {
+      calls.length = 0;
+      await silent.compose({ action: "answer", channel: "whatsapp", language: "tr", lead: { ...lead, ...extra }, situation: [], mustAnswer: ["Beni kaydettiniz mi?"], history: [] });
+      return calls[0].user;
+    };
+    assert.match(await compose({}), /<siparis_durumu>\nSİPARİŞ YOK: müşteri henüz bilet almadı/);
+    assert.match(await compose({ orderId: "o1" }), /müşterinin daha önce açılmış bir siparişi var/);
+    const pending = await compose({ eligibility: { pass_student: "requested", pass_investor: "approved" } });
+    assert.match(pending, /Organizatöre başvuru \(pass_student\): başvuru organizatöre iletildi, sonuç bekleniyor/);
+    assert.match(pending, /Organizatöre başvuru \(pass_investor\): ONAYLANDI/);
+  });
+
   test("sabit kısım (prompt) çağrıdan çağrıya değişmez: önbellek bozulmaz", async () => {
     calls.length = 0;
     await silent.extract({ text: "a", lead });

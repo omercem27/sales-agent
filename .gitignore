@@ -1,0 +1,20 @@
+# Gizli anahtarlar: asla repoya girmez
+.env
+.env.*
+!.env.example
+
+# Bağımlılıklar ve derleme çıktıları
+node_modules/
+dist/
+
+# Agent'ın yerel verisi (konuşma kayıtları, veritabanı)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+data/
+
+# Sistem ve editör dosyaları
+.DS_Store
+*.log

@@ -231,6 +231,50 @@ describe("sunucunun reddettiği durumlar", () => {
   });
 });
 
+describe("günlük ilk temas sınırı", () => {
+  const lead = (id: string, intent: number): Persona => ({
+    id,
+    region: "US",
+    segment: "founder",
+    consent: { voice: false },
+    replies: [],
+    profile: { intent_score: intent },
+  });
+
+  test("sınır varken günde o kadar yeni müşteriye ulaşılır; niyet skoru yüksek olan önce gelir", async () => {
+    const { api, deps } = setup([lead("a", 10), lead("b", 90), lead("c", 50), lead("d", 70), lead("e", 30)]);
+    const limited = { ...policy, raw: { ...policy.raw, rollout: { first_touches_per_day: 2 } } };
+    const firstContact = () => {
+      const days = new Map<string, number>();
+      for (const m of api.sent) if (!days.has(m.leadId)) days.set(m.leadId, m.day);
+      return Object.fromEntries(days);
+    };
+
+    await runDays({ ...deps, policy: limited }, api, 3);
+    assert.deepEqual(firstContact(), { b: 1, d: 1, c: 2, e: 2, a: 3 });
+  });
+
+  test("aynı gün tekrar çalıştırmak sınırı aşmaz; daha önce ulaşılmış müşteriler sınırdan etkilenmez", async () => {
+    const { api, deps } = setup([lead("a", 10), lead("b", 90), lead("c", 50)]);
+    const limited = { ...deps, policy: { ...policy, raw: { ...policy.raw, rollout: { first_touches_per_day: 1 } } } };
+    await runDay(limited);
+    await runDay(limited);
+    assert.deepEqual(api.sent.map((m) => m.leadId), ["b"]);
+
+    api.advanceDay();
+    api.advanceDay();
+    await runDay(limited);
+    // 3. gün: b'ye takip (ulaşılmış müşteri) ve sıradaki yeni müşteri c.
+    assert.deepEqual(api.sent.filter((m) => m.day === 3).map((m) => m.leadId).sort(), ["b", "c"]);
+  });
+
+  test("sınır yokken (0) herkese ilk gün ulaşılır", async () => {
+    const { api, deps } = setup([lead("a", 10), lead("b", 90), lead("c", 50)]);
+    await runDay(deps);
+    assert.equal(api.sent.length, 3);
+  });
+});
+
 describe("tekrar güvenliği", () => {
   test("aynı gün iki kere çalıştırılırsa hiçbir şey iki kere gönderilmez", async () => {
     const { api, deps } = setup();

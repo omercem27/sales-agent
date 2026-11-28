@@ -93,6 +93,7 @@ export function toLeadSeed(lead: Json): LeadSeed {
     segment: SEGMENTS.includes(segment) ? segment : undefined,
     budgetUsd: typeof lead.budget_usd === "number" ? lead.budget_usd : undefined,
     crmStage: first(lead, "deal_stage", "stage"),
+    keyObjection: first(lead, "key_objection", "objection"),
     consent: toConsent(lead),
     profile: lead,
   };

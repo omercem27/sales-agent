@@ -31,6 +31,19 @@ export type LoopOptions = {
   stopFile?: string;
 };
 
+/**
+ * İşleri sınırlı sayıda paralel yürütür. 1000 müşteriyi sırayla işlemek, her biri birkaç saniyelik
+ * model çağrısı beklediği için saatler sürer; paralel işlemek bunu dakikalara indirir.
+ * `stop` doğru dönerse yeni işe başlanmaz, başlamış olanlar tamamlanır.
+ */
+async function pool<T>(items: T[], limit: number, stop: () => boolean, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length && !stop()) await work(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+}
+
 /** Hattın ihtiyaç duyduğu, günden güne değişebilen veri: bilet, kampanya, çalışma saati. */
 export async function refreshCatalog(deps: Pick<Deps, "api" | "catalog">): Promise<void> {
   const [tiers, campaigns, now] = await Promise.all([deps.api.tiers(), deps.api.campaigns(), deps.api.now()]);
@@ -82,26 +95,53 @@ export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<Day
   // İmleç, olaylar kaydedildikten ve sistem olayları işlendikten sonra ilerletilir: arada çökersek
   // aynı olaylar yeniden gelir ve tekrar kontrolü onları ayıklar.
   store.setMeta("cursor", cursor);
-  for (const event of store.unhandledEvents()) {
-    await isolated(event.leadId, () => handleCustomerMessage(deps, event, today));
-  }
+  const limit = deps.concurrency ?? 8;
+  const halted = () => summary.halted !== undefined;
+
+  // Müşteriler paralel işlenir; aynı müşterinin mesajları ise sırayla.
+  const byLead = Map.groupBy(store.unhandledEvents(), (event) => event.leadId);
+  await pool([...byLead.values()], limit, halted, async (messages) => {
+    for (const event of messages) await isolated(event.leadId, () => handleCustomerMessage(deps, event, today));
+  });
   await flush(deps, today, summary, stopped);
 
   // 4. Yeni gün kararları: bugün henüz dokunulmamış müşteriler. Görüşmeler burada, anında yapılır.
-  for (const id of store.leadIds()) {
-    if (summary.halted) break;
-    if (stopped()) {
-      summary.halted = "elle durduruldu";
-      break;
-    }
-    if (store.touchedToday(id, today)) continue;
-    await isolated(id, async () => {
+  if (stopped()) summary.halted ??= "elle durduruldu";
+  const untouched = firstTouchBudget(deps, today, store.leadIds().filter((id) => !store.touchedToday(id, today)));
+  await pool(untouched, limit, halted, (id) =>
+    isolated(id, async () => {
       const result = await handleDayTick(deps, id, today);
       if (result.consentViolation) summary.halted = `izin ihlali: ${result.consentViolation}`;
-    });
-  }
+    }),
+  );
   await flush(deps, today, summary, stopped);
   return summary;
+}
+
+/**
+ * Günlük ilk temas sınırını uygular (rules.yaml: rollout.first_touches_per_day).
+ * Daha önce temas kurulmuş müşteriler etkilenmez. Hiç ulaşılmamış olanlardan, CRM'deki niyet skoru
+ * yüksek olanlar önce alınır; sınırı aşanlar bugün atlanır ve ertesi gün yeniden sıraya girer.
+ */
+function firstTouchBudget(deps: Deps, today: number, ids: string[]): string[] {
+  const cap = Number((deps.policy.raw.rollout as { first_touches_per_day?: number } | undefined)?.first_touches_per_day ?? 0);
+  if (cap <= 0) return ids;
+
+  const { store } = deps;
+  const fresh: { id: string; intent: number }[] = [];
+  const known: string[] = [];
+  for (const id of ids) {
+    const lead = store.getLead(id);
+    const reachable = Object.values(lead.consent).some(Boolean) && lead.stage !== "lost" && lead.stage !== "ordered";
+    if (reachable && store.counters(id, today).sentTotal === 0) {
+      fresh.push({ id, intent: Number(lead.crm?.intent_score ?? lead.crm?.intent ?? 0) || 0 });
+    } else {
+      known.push(id);
+    }
+  }
+  const room = Math.max(0, cap - store.firstTouchesOn(today));
+  fresh.sort((a, b) => b.intent - a.intent);
+  return [...known, ...fresh.slice(0, room).map((f) => f.id)];
 }
 
 /** E-postanın ilk satırı "Konu: ..." ise konu olarak ayrılır. */

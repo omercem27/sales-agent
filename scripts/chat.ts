@@ -38,8 +38,8 @@ const plain = args.filter((a) => !a.startsWith("--"));
 const channel = (plain[0] ?? "whatsapp") as MessageChannel;
 const segment = (plain[1] ?? "founder") as Segment;
 
-if (!scripted && !process.env.ANTHROPIC_API_KEY) {
-  console.error("ANTHROPIC_API_KEY bulunamadı. .env dosyasına ekleyin ya da --scripted ile modelsiz deneyin.");
+if (!scripted && !process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY) {
+  console.error("Model anahtarı bulunamadı. .env dosyasına ekleyin ya da --scripted ile modelsiz deneyin.");
   process.exit(1);
 }
 

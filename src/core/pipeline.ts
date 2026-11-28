@@ -38,6 +38,8 @@ export type Deps = {
   totalDays: number;
   /** Bilet, kampanya ve çalışma saati; her günün başında API'den yenilenir (loop.ts). */
   catalog: { tiers: Tier[]; campaigns: Campaign[]; now: Date };
+  /** Aynı anda en çok kaç müşteri işlenir (varsayılan 8). Model ve API kotasına göre ayarlanır. */
+  concurrency?: number;
 };
 
 const OFFERS = ["quote_and_offer", "requote"];

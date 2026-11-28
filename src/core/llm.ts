@@ -1,11 +1,18 @@
-// Model çağrılarının tek geçtiği yer: eşzamanlılık sınırı, tekrar deneme, kullanım kaydı.
+// Model çağrılarının tek geçtiği yer: sağlayıcı seçimi, eşzamanlılık sınırı, tekrar deneme, kullanım kaydı.
 //
-// Kimlik bilgisi ortamdan okunur (.env içindeki ANTHROPIC_API_KEY); koda yazılmaz.
-// Hangi adımın hangi modeli kullanacağı .env ile ayarlanır; varsayılan claude-opus-5-5.
+// İki sağlayıcı desteklenir; hangisinin anahtarı .env içindeyse o kullanılır:
+//   - Anthropic (ANTHROPIC_API_KEY): resmî SDK ile. Varsayılan model claude-opus-5-5.
+//   - OpenAI (OPENAI_API_KEY): Chat Completions uç noktasına doğrudan HTTP ile. Model adı zorunlu: OPENAI_MODEL.
+// İkisi de varsa LLM_PROVIDER=anthropic | openai ile seçilir.
+// Sistemin geri kalanı sağlayıcıyı bilmez: şemaya uyan bir cevap ister, o kadar.
+//
+// Kimlik bilgisi ortamdan okunur; koda yazılmaz.
 
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { z } from "zod";
+
+export type Provider = "anthropic" | "openai";
 
 export type LlmUsage = {
   kind: string;
@@ -20,9 +27,13 @@ export type LlmUsage = {
 };
 
 export type LlmOptions = {
+  provider?: Provider;
   /** Aynı anda en çok kaç çağrı. Hesabın istek limitine göre ayarlanır. */
   concurrency?: number;
   onUsage?: (usage: LlmUsage) => void;
+  /** Testlerde ağ katmanını değiştirmek için (yalnızca OpenAI yolu). */
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  sleep?: (ms: number) => Promise<void>;
 };
 
 export type StructuredCall<S extends z.ZodType> = {
@@ -38,18 +49,74 @@ export type StructuredCall<S extends z.ZodType> = {
   maxTokens?: number;
 };
 
+/** OpenAI yolundaki HTTP hatası. */
+export class LlmHttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(`Model API hatası ${status}: ${message}`);
+    this.name = "LlmHttpError";
+    this.status = status;
+  }
+}
+
+export function detectProvider(env: NodeJS.ProcessEnv = process.env): Provider {
+  if (env.LLM_PROVIDER === "openai" || env.LLM_PROVIDER === "anthropic") return env.LLM_PROVIDER;
+  return env.OPENAI_API_KEY && !env.ANTHROPIC_API_KEY ? "openai" : "anthropic";
+}
+
+/** Hangi adım hangi modeli kullanır. Çağrı anında okunur: .env yüklendikten sonra doğru değeri verir. */
+export const MODELS = {
+  get extract() {
+    return modelFor("MODEL_EXTRACT");
+  },
+  get compose() {
+    return modelFor("MODEL_COMPOSE");
+  },
+  get verify() {
+    return modelFor("MODEL_VERIFY");
+  },
+};
+
+function modelFor(variable: string): string {
+  const specific = process.env[variable];
+  if (specific) return specific;
+  if (detectProvider() === "anthropic") return "claude-opus-5-5";
+  const model = process.env.OPENAI_MODEL;
+  if (!model) throw new Error("OpenAI kullanılıyor ama model adı yok: .env içine OPENAI_MODEL=... yazın.");
+  return model;
+}
+
+/**
+ * OpenAI'ın katı şema kuralı: her "enum" bir tip taşımalı. Anthropic yardımcısının ürettiği şemada
+ * metin enum'larının tipi yazılmıyor; burada eklenir.
+ */
+export function toOpenAiSchema(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(toOpenAiSchema);
+  if (node === null || typeof node !== "object") return node;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) out[key] = toOpenAiSchema(value);
+  if (Array.isArray(out.enum) && out.type === undefined) out.type = "string";
+  return out;
+}
+
 export class Llm {
-  private readonly client: Anthropic;
+  readonly provider: Provider;
+  private readonly anthropic?: Anthropic;
   private readonly limit: number;
   private readonly onUsage?: (usage: LlmUsage) => void;
+  private readonly fetchImpl: (url: string, init: RequestInit) => Promise<Response>;
+  private readonly sleep: (ms: number) => Promise<void>;
   private active = 0;
   private readonly waiting: (() => void)[] = [];
 
   constructor(options: LlmOptions = {}) {
+    this.provider = options.provider ?? detectProvider();
     // SDK 429, 5xx ve bağlantı hatalarını kendisi bekleyip tekrar dener.
-    this.client = new Anthropic({ maxRetries: 4 });
+    if (this.provider === "anthropic") this.anthropic = new Anthropic({ maxRetries: 4 });
     this.limit = options.concurrency ?? 8;
     this.onUsage = options.onUsage;
+    this.fetchImpl = options.fetch ?? ((url, init) => fetch(url, init));
+    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
   private async acquire(): Promise<void> {
@@ -70,45 +137,104 @@ export class Llm {
     await this.acquire();
     const started = performance.now();
     try {
-      const response = await this.client.messages.parse({
-        model: call.model,
-        max_tokens: call.maxTokens ?? 8000,
-        // Sabit kısım önbelleğe alınır: binlerce çağrıda aynı tanımlar yeniden faturalanmaz.
-        system: [{ type: "text", text: call.system, cache_control: { type: "ephemeral" } }],
-        messages: [{ role: "user", content: call.user }],
-        output_config: { effort: call.effort, format: zodOutputFormat(call.schema) },
-      });
-
-      const refused = response.stop_reason === "refusal";
-      this.onUsage?.({
-        kind: call.kind,
-        model: call.model,
-        inputTokens: response.usage.input_tokens,
-        outputTokens: response.usage.output_tokens,
-        cacheReadTokens: response.usage.cache_read_input_tokens ?? 0,
-        cacheWriteTokens: response.usage.cache_creation_input_tokens ?? 0,
-        ms: Math.round(performance.now() - started),
-        refused,
-      });
-      if (refused || response.stop_reason === "max_tokens") return null;
-      return (response.parsed_output as z.infer<S> | null) ?? null;
+      const result = this.provider === "openai" ? await this.viaOpenAi(call) : await this.viaAnthropic(call);
+      this.onUsage?.({ kind: call.kind, model: call.model, ms: Math.round(performance.now() - started), ...result.usage });
+      if (result.value === null) return null;
+      // Sağlayıcı şemayı garanti etse de cevap bir kere de burada doğrulanır.
+      const parsed = call.schema.safeParse(result.value);
+      return parsed.success ? (parsed.data as z.infer<S>) : null;
     } finally {
       this.release();
     }
   }
+
+  private async viaAnthropic<S extends z.ZodType>(call: StructuredCall<S>) {
+    const response = await this.anthropic!.messages.parse({
+      model: call.model,
+      max_tokens: call.maxTokens ?? 8000,
+      // Sabit kısım önbelleğe alınır: binlerce çağrıda aynı tanımlar yeniden faturalanmaz.
+      system: [{ type: "text", text: call.system, cache_control: { type: "ephemeral" } }],
+      messages: [{ role: "user", content: call.user }],
+      output_config: { effort: call.effort, format: zodOutputFormat(call.schema) },
+    });
+    const refused = response.stop_reason === "refusal";
+    return {
+      value: refused || response.stop_reason === "max_tokens" ? null : ((response.parsed_output as unknown) ?? null),
+      usage: {
+        inputTokens: response.usage.input_tokens,
+        outputTokens: response.usage.output_tokens,
+        cacheReadTokens: response.usage.cache_read_input_tokens ?? 0,
+        cacheWriteTokens: response.usage.cache_creation_input_tokens ?? 0,
+        refused,
+      },
+    };
+  }
+
+  private async viaOpenAi<S extends z.ZodType>(call: StructuredCall<S>) {
+    const body = {
+      model: call.model,
+      // Sabit kısım başta durur; OpenAI aynı başlangıcı kendiliğinden önbelleğe alır.
+      messages: [
+        { role: "system", content: call.system },
+        { role: "user", content: call.user },
+      ],
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: call.kind, strict: true, schema: toOpenAiSchema(zodOutputFormat(call.schema).schema) },
+      },
+      // Akıl yürüten modellerde derinlik ayarı; diğer modeller bu alanı reddettiği için yalnızca istenirse gönderilir.
+      ...(process.env.OPENAI_REASONING_EFFORT ? { reasoning_effort: process.env.OPENAI_REASONING_EFFORT } : {}),
+    };
+
+    for (let attempt = 0; ; attempt++) {
+      const response = await this.fetchImpl(`${process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1"}/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        const text = await response.text();
+        // Kota aşımı ve sunucu hataları beklenip tekrar denenir; diğerleri (kimlik, bakiye, hatalı istek) denenmez.
+        if ((response.status === 429 || response.status >= 500) && attempt < 4 && !/insufficient_quota/.test(text)) {
+          const retryAfter = Number(response.headers.get("retry-after"));
+          await this.sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : Math.min(1000 * 2 ** attempt, 16000));
+          continue;
+        }
+        throw new LlmHttpError(response.status, text.slice(0, 300));
+      }
+
+      const json = (await response.json()) as Record<string, any>;
+      const choice = json.choices?.[0];
+      const refused = Boolean(choice?.message?.refusal);
+      let value: unknown = null;
+      if (!refused && choice?.finish_reason !== "length" && typeof choice?.message?.content === "string") {
+        try {
+          value = JSON.parse(choice.message.content);
+        } catch {
+          value = null;
+        }
+      }
+      const cached = json.usage?.prompt_tokens_details?.cached_tokens ?? 0;
+      return {
+        value,
+        usage: {
+          inputTokens: (json.usage?.prompt_tokens ?? 0) - cached,
+          outputTokens: json.usage?.completion_tokens ?? 0,
+          cacheReadTokens: cached,
+          cacheWriteTokens: 0,
+          refused,
+        },
+      };
+    }
+  }
 }
 
-/** Kimlik ve bakiye hataları tekrar denemekle düzelmez; döngü bunları görünce durmalıdır. */
+/** Kimlik, bakiye ve hatalı istek hataları tekrar denemekle düzelmez; döngü bunları görünce durmalıdır. */
 export function isFatalLlmError(error: unknown): boolean {
+  if (error instanceof LlmHttpError) return error.status === 429 || (error.status >= 400 && error.status < 500);
   return (
     error instanceof Anthropic.AuthenticationError ||
     error instanceof Anthropic.PermissionDeniedError ||
     error instanceof Anthropic.BadRequestError
   );
 }
-
-export const MODELS = {
-  extract: process.env.MODEL_EXTRACT ?? "claude-opus-5-5",
-  compose: process.env.MODEL_COMPOSE ?? "claude-opus-5-5",
-  verify: process.env.MODEL_VERIFY ?? "claude-opus-5-5",
-};

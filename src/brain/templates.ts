@@ -49,7 +49,7 @@ const TR: Record<string, (i: TemplateInput) => string> = {
     channel === "voice"
       ? "Merhaba, Girişimciler Global Connect ekibinden arıyorum. 15-16 Mayıs 2027'de İstanbul'da düzenlediğimiz etkinlik için kısaca bilgi verebilir miyim?"
       : `Merhaba${name ? ` ${name}` : ""}, Girişimciler Global Connect 2027 ekibinden yazıyorum. 15-16 Mayıs 2027'de İstanbul'da, dünyadaki Türk girişimcileri buluşturan bir etkinlik düzenliyoruz. ` +
-        "Size uygun bilet seçeneğini kısaca paylaşmamı ister misiniz? İlgilenmiyorsanız yazmanız yeterli.",
+        "Size uygun bilet seçeneğini kısaca paylaşmamı ister misiniz?",
   ask_discovery: () =>
     "Size doğru bileti önerebilmem için: etkinliğe kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılmayı düşünüyorsunuz?",
   answer: () => "Sorunuzu not aldım. Doğru bilgiyi öğrenip size yazacağım.",
@@ -79,7 +79,7 @@ const EN: Record<string, (i: TemplateInput) => string> = {
     channel === "voice"
       ? "Hello, I'm calling from the Girişimciler Global Connect team. May I briefly tell you about our event in Istanbul on 15-16 May 2027?"
       : `Hello${name ? ` ${name}` : ""}, I'm writing from the Girişimciler Global Connect 2027 team. On 15-16 May 2027 we are bringing Turkish founders from around the world together in Istanbul. ` +
-        "Would you like me to share the ticket option that fits you? If you're not interested, just let me know.",
+        "Would you like me to share the ticket option that fits you?",
   ask_discovery: () =>
     "So I can suggest the right ticket: would you attend as a founder, an investor, a professional or a student?",
   answer: () => "I've noted your question. I'll find the correct information and get back to you.",

@@ -57,6 +57,13 @@ export type Lead = {
   eligibility?: Record<string, "requested" | "approved" | "rejected">;
   /** Sunucudaki CRM aşaması; yalnızca ileri gider. */
   crmStage?: string;
+  /** CRM'de kayıtlı çekincesi ("Seyahat gerekçesi", "Yatırımcı eşleşme beklentisi"). */
+  keyObjection?: string;
+  /**
+   * CRM kaydındaki, mesajı kişiselleştirmeye yarayan diğer bilgiler: girişimi ve rolü, beklentisi,
+   * dilleri, kaydın kaynağı. İletişim bilgisi ve izinler burada yer almaz (bkz. brain/profile.ts).
+   */
+  crm?: Record<string, string>;
   /** Bu müşteriyle kaç sesli görüşme yapıldı. İlk temas, izin varsa görüşmeyle yapılır. */
   callsMade?: number;
   stage: Stage;

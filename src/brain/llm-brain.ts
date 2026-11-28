@@ -47,8 +47,12 @@ function describeLead(lead: Lead): string {
     `İstediği bilet adedi: ${lead.facts.teamSize ?? "söylemedi (1 sayılır)"}`,
     lead.facts.budgetUsd ?? lead.budgetUsd ? `Bütçesi: ${formatUsd((lead.facts.budgetUsd ?? lead.budgetUsd)!)}` : "",
     lead.facts.needs?.length ? `Aradığı: ${lead.facts.needs.join(", ")}` : "",
+    lead.keyObjection ? `CRM'de kayıtlı çekincesi: ${lead.keyObjection}` : "",
+    lead.crmStage && lead.crmStage !== "new" ? `CRM aşaması: ${lead.crmStage} (daha önce temas kurulmuş)` : "",
     lead.guarded ? "Kendi işi hakkında bilgi vermek istemiyor." : "",
   ];
+  const crm = Object.entries(lead.crm ?? {}).map(([key, value]) => `- ${key}: ${value}`);
+  if (crm.length > 0) lines.push(`CRM kaydındaki diğer bilgiler:\n${crm.join("\n")}`);
   return lines.filter(Boolean).join("\n");
 }
 

@@ -22,6 +22,8 @@ export type LeadSeed = {
   segment?: Segment;
   budgetUsd?: number;
   crmStage?: string;
+  /** CRM'de kayıtlı çekincesi. */
+  keyObjection?: string;
   consent: Record<Channel, boolean>;
   profile: Record<string, unknown>;
 };

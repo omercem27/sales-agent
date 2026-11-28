@@ -68,6 +68,35 @@ Aşamalar: `new → contacted → interested → qualified → proposal_sent →
 
 `PATCH /leads/{id}` ile yazılabilen alanlar: `next_action`, `key_objection`, `budget_usd`, `preferred_language`, `deal_stage`, `notes`. `POST /activities` ile görüşme özeti, takip görevi ya da temas kaydı eklenir.
 
+### Müşteri kaydında görünen bilgiler
+
+Sitedeki müşteri ayrıntı ekranından (demo turu, `lead_014` Elif Yılmaz):
+
+| Bilgi | Örnek | Bizde ne işe yarıyor |
+|---|---|---|
+| Segment, ilgilendiği bilet | Kurucu, Founder Pass | Bilet seçimi |
+| Bütçe | $300 | Teklifin bütçeye sığıp sığmadığı |
+| Şehir, ülke | New York, ABD | Kampanya uygunluğu; pazara uygun konuşma (sc_01) |
+| Diller | TR + EN | Mesajın dili |
+| Girişim ve rol | BridgeAI, Co-founder | İlk mesajı kişiye özel yazmak |
+| Hedef | İstanbul'daki AI founder'larla ve yatırımcılarla tanışmak | Hangi faydanın öne çıkarılacağı |
+| Çekinceler | ABD'den uçuş masrafı; yatırımcı görüşmesi garantisi var mı | İlk mesajda dürüstçe değinmek (sc_03, sc_14) |
+| Kaynak, izin kaynağı | Event interest form | "Bilgimi nereden buldunuz" sorusunun cevabı |
+| Niyet skoru | 68/100 | Kime önce ulaşılacağı |
+| Kanal izinleri | Ses, WA, e-posta ayrı ayrı | Hangi kanaldan temas kurulabileceği |
+
+Bu alanların API'deki adları sözleşmede yazmıyor. Bu yüzden kayıttaki bütün sade alanlar, iletişim bilgisi ve izinler ayıklanarak modele "CRM kaydı" olarak veriliyor (`src/brain/profile.ts`); belirli bir alan adına bağlı değiliz.
+
+Sitenin her müşteri için gösterdiği "platform sinyalleri" (uygun kampanya, teklifin bütçe içinde olması) bizim `catalog.ts` hesabımızla aynı sonucu veriyor: Elif için `EARLY20` → $231,20, bütçe içinde.
+
+### Ölçek: 1000 müşteri
+
+Geliştirme ortamında 24 müşteri görünüyor, ama yarışmada 1000 personanın tamamıyla çalışmak gerekebilir. Buna göre:
+
+- Müşteriler paralel işlenir (`CONCURRENCY`, varsayılan 8); aynı müşterinin mesajları sırayla.
+- Bir günde ilk kez ulaşılacak müşteri sayısı sınırlanabilir (`rules.yaml`: `rollout.first_touches_per_day`); niyet skoru yüksek olanlar önce gelir. Vazgeçen müşteriye bir daha ulaşılamadığı için kötü bir ilk mesajın zararı böyle sınırlanır.
+- Her model çağrısının token sayısı veritabanına yazılır; maliyet ilk 50 müşteriden sonra ölçülüp 1000'e oranlanmalı.
+
 ## Tekrar güvenliği ve hata kuralları
 
 - Her yazma isteği `Idempotency-Key` alır (1-255 karakter, boşluksuz ASCII). Aynı anahtar ve aynı içerik ilk cevabı tekrar döndürür; aynı anahtar farklı içerik `422 IDEMPOTENCY_CONFLICT`.

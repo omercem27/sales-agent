@@ -4,6 +4,7 @@
 // Node'un yerleşik SQLite'ını kullanır; ek kurulum gerekmez.
 
 import { DatabaseSync } from "node:sqlite";
+import { publicProfile } from "../brain/profile.ts";
 import { initialFromCrm } from "../brain/state.ts";
 import type { Channel, Lead, Quote } from "../types.ts";
 import type { LeadSeed } from "./api.ts";
@@ -138,6 +139,8 @@ export class Store {
       segment: seed.segment,
       budgetUsd: seed.budgetUsd,
       crmStage: seed.crmStage,
+      keyObjection: seed.keyObjection,
+      crm: publicProfile(seed.profile),
       ...initialFromCrm(seed.crmStage),
       facts: { objections: [] },
       fatigue: "normal",
@@ -379,6 +382,19 @@ export class Store {
         "INSERT INTO llm_calls (day, kind, model, input_tokens, output_tokens, cache_read, cache_write, ms, refused) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(day, u.kind, u.model, u.inputTokens, u.outputTokens, u.cacheReadTokens, u.cacheWriteTokens, u.ms, u.refused ? 1 : 0);
+  }
+
+  /** İlk teması bugün kurulan (ya da bugüne kuyruklanan) müşteri sayısı. */
+  firstTouchesOn(day: number): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM (
+           SELECT lead_id, MIN(day) AS first_day FROM messages
+           WHERE direction = 'out' AND status IN ('pending', 'sent') GROUP BY lead_id
+         ) WHERE first_day = ?`,
+      )
+      .get(day) as { n: number };
+    return row.n;
   }
 
   // ---- genel ---------------------------------------------------------------

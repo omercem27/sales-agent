@@ -4,7 +4,7 @@
 //   npm run eval:extract              bütün örnekler
 //   npm run eval:extract -- T004      tek örnek
 //
-// HER ÇALIŞTIRMA PARA HARCAR: örnek başına bir model çağrısı. .env içinde ANTHROPIC_API_KEY gerekir.
+// HER ÇALIŞTIRMA PARA HARCAR: örnek başına bir model çağrısı. .env içinde bir model anahtarı gerekir.
 // prompts/extract.md her değiştiğinde çalıştırın; puan düşerse değişiklik bir şeyi bozmuştur.
 
 import { existsSync, readFileSync } from "node:fs";
@@ -19,8 +19,8 @@ import type { Lead, Quote } from "../src/types.ts";
 
 const root = join(import.meta.dirname, "..");
 if (existsSync(join(root, ".env"))) process.loadEnvFile(join(root, ".env"));
-if (!process.env.ANTHROPIC_API_KEY) {
-  console.error("ANTHROPIC_API_KEY bulunamadı. .env.example dosyasını .env adıyla kopyalayıp anahtarı yazın.");
+if (!process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY) {
+  console.error("Model anahtarı bulunamadı. .env içine ANTHROPIC_API_KEY ya da OPENAI_API_KEY (ve OPENAI_MODEL) yazın.");
   process.exit(1);
 }
 

@@ -53,6 +53,8 @@ export type Persona = {
   secretlyClosed?: Channel[];
   /** Onay gerektiren bilet için organizatörün kararı. Varsayılan: onaylar. */
   eligibility?: "approve" | "reject";
+  /** CRM kaydındaki diğer alanlar (niyet skoru, girişim, beklenti ...). */
+  profile?: Record<string, unknown>;
 };
 
 export type FakeOptions = { tiers: Tier[]; campaigns: Campaign[]; now?: Date };
@@ -166,7 +168,7 @@ export class FakeApi implements SalesApi {
       crmStage: p.crmStage,
       // CRM, gizlice kapalı kanalı açık gösterir: kaydımızın yanlış olduğu durumu sınamak için.
       consent: { voice: p.consent?.voice ?? true, whatsapp: p.consent?.whatsapp ?? true, email: p.consent?.email ?? true },
-      profile: {},
+      profile: p.profile ?? {},
     }));
   }
 

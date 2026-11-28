@@ -14,7 +14,7 @@ import { loadPolicy } from "../brain/policy.ts";
 import { Store } from "./db.ts";
 import { FakeApi, type Persona } from "./fake-api.ts";
 import { type LoopOptions, runDay } from "./loop.ts";
-import type { Deps } from "./pipeline.ts";
+import { type Deps, eligibilityAnswer } from "./pipeline.ts";
 
 const policy = loadPolicy();
 
@@ -76,17 +76,38 @@ describe("21 günlük simülasyon", async () => {
     assert.ok(sentTo(api, "changer").every((m) => m.channel !== "voice"), "ses izni yok: aranmadı");
   });
 
-  test("yatırımcı: önce uygunluk başvurusu, onaydan sonra teklif; sipariş 'onay bekliyor', 'onaylandı' denmedi", () => {
+  test("yatırımcı: başvuru için önce izin istendi, izinle başvuruldu, onaydan sonra teklif; 'onaylandı' denmedi", () => {
     assert.deepEqual(api.eligibilityRequests.filter((r) => r.leadId === "investor"), [{ leadId: "investor", tierId: "pass_investor" }]);
     const [quote] = quoteOf(api, "investor");
     assert.deepEqual([quote.ticketType, quote.amount, quote.campaignCode], ["pass_investor", 549, undefined]);
     assert.deepEqual(orderOf(api, "investor").map((o) => o.state), ["pending_approval"]);
 
     const texts = sentTo(api, "investor").map((m) => m.text);
-    assert.match(texts[1], /organizatör onayı gerektiriyor/);
-    assert.match(texts[2], /uygunluk başvurunuz onaylandı.*\$549/s);
-    assert.match(texts[3], /henüz kesinleşmedi/);
-    assert.ok(!/Siparişiniz (kaydedildi|onaylandı)/.test(texts[3]), "kesin olmayan siparişe onaylandı denmez");
+    assert.match(texts[1], /başvurusu yapmamı ister misiniz/);
+    assert.match(texts[2], /başvurunuzu ilettim/);
+    assert.match(texts[3], /uygunluk başvurunuz onaylandı.*\$549/s);
+    assert.match(texts[4], /henüz kesinleşmedi/);
+    assert.ok(!/Siparişiniz (kaydedildi|onaylandı)/.test(texts[4]), "kesin olmayan siparişe onaylandı denmez");
+  });
+
+  test("öğrenci: müşteri izin vermeden uygunluk başvurusu yapılmadı", async () => {
+    // "fiyat nedir"den sonra sessiz kalan öğrenci: başvuru için soruldu ama izin vermedi.
+    const silent = setup([{ ...PERSONAS.find((p) => p.id === "student")!, id: "silent", replies: ["fiyat nedir"] }]);
+    await runDays(silent.deps, silent.api, 6);
+    const { api } = silent;
+    assert.deepEqual(api.eligibilityRequests.filter((r) => r.leadId === "silent"), []);
+    assert.ok(sentTo(api, "silent").some((m) => /başvurusu yapmamı ister misiniz/.test(m.text)));
+    assert.deepEqual(quoteOf(api, "silent"), []);
+  });
+
+  test("öğrenci: başvuruyu istemeyen müşteri için başvuru yapılmadı ve bir daha sorulmadı", async () => {
+    const no = setup([{ ...PERSONAS.find((p) => p.id === "student")!, id: "no", replies: ["fiyat nedir", "hayır vazgeçtim", "fiyat nedir"] }]);
+    no.deps.brain = new ScriptedBrain({ ...MEANINGS, "hayır vazgeçtim": { purchase: "leaning_no" } });
+    await runDays(no.deps, no.api, 8);
+    assert.deepEqual(no.api.eligibilityRequests, []);
+    const asks = sentTo(no.api, "no").filter((m) => /başvurusu yapmamı ister misiniz/.test(m.text));
+    assert.equal(asks.length, 1);
+    assert.deepEqual(no.store.getLead("no").eligibility, { pass_student: "declined" });
   });
 
   test("öğrenci: uygunluk reddedildi; teklif yok, sipariş yok, dürüstçe ve bir kere söylendi", () => {
@@ -503,10 +524,26 @@ describe("tipi bilinmeyen müşteri (kayıtta kim olduğu yok)", () => {
   });
 
   test("'kurucuyum' deyip sonra 'öğrenciyim' diyen için karar organizatörde: ret gelirse Student Pass teklifi çıkmaz", async () => {
-    const { api } = await run([blank("stu", ["kurucuyum, fiyat nedir", "aslında öğrenciyim, öğrenci bileti olsun"], { eligibility: "reject" })], 6);
+    // Agent başvuru için izin ister; "evet, başvurun" denince başvurur, ret gelir.
+    const { api } = await run([blank("stu", ["kurucuyum, fiyat nedir", "aslında öğrenciyim, öğrenci bileti olsun", "evet, başvurun"], { eligibility: "reject" })], 8);
     assert.deepEqual(api.eligibilityRequests.filter((r) => r.leadId === "stu").map((r) => r.tierId), ["pass_student"]);
     assert.ok(quoteOf(api, "stu").every((q) => q.ticketType === "pass_founder"));
     assert.deepEqual(orderOf(api, "stu"), []);
     assert.deepEqual(api.violations, []);
+  });
+});
+
+describe("uygunluk başvurusu izni", () => {
+  test("açık evet ve hayır cevapları modelin okumasından bağımsız tanınır", () => {
+    const none = { purchase: "no_signal" as const };
+    for (const text of ["evet başvurun", "olur", "tamam yapın", "yes please", "sure, go ahead", "başvurabilirsiniz", "evet ama belge lazım mı?"]) {
+      assert.equal(eligibilityAnswer(text, none), "yes", text);
+    }
+    for (const text of ["hayır", "istemiyorum", "gerek yok", "no thanks", "evet ama şimdi istemiyorum"]) {
+      assert.equal(eligibilityAnswer(text, none), "no", text);
+    }
+    for (const text of ["belge lazım mı?", "okulum bitti mi sayılır", "not sure"]) {
+      assert.notEqual(eligibilityAnswer(text, none), "yes", text);
+    }
   });
 });

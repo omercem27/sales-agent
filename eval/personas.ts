@@ -34,14 +34,15 @@ export const PERSONAS: Persona[] = [
     approvesWith: ["tamam onaylıyorum"],
   },
   {
-    // Yatırımcı: Investor Pass onay ister. Uygunluk onaylanır, sipariş "onay bekliyor" olarak açılır.
+    // Yatırımcı: Investor Pass onay ister. Agent başvuru için izin ister; izin verilince başvurur,
+    // uygunluk onaylanır, sipariş "onay bekliyor" olarak açılır.
     id: "investor",
     region: "EU_UK",
     country: "DE",
     segment: "investor",
     budgetUsd: 650,
     consent: { voice: false },
-    replies: ["fiyat nedir", "", "onaylıyorum"],
+    replies: ["fiyat nedir", "evet, başvurun", "", "onaylıyorum"],
     approvesWith: ["onaylıyorum"],
   },
   {
@@ -52,7 +53,7 @@ export const PERSONAS: Persona[] = [
     segment: "student",
     budgetUsd: 120,
     consent: { voice: false },
-    replies: ["fiyat nedir"],
+    replies: ["fiyat nedir", "evet, başvurun"],
     eligibility: "reject",
   },
   {
@@ -131,6 +132,8 @@ export const MEANINGS: Record<string, Partial<Understanding>> = {
     facts: { segment: "founder" },
   },
   "fiyat nedir": { requests: ["price"] },
+  // "Uygunluk başvurusu yapmamı ister misiniz?" sorusuna izin.
+  "evet, başvurun": { purchase: "leaning_yes", refersToQuote: "unclear" },
   "tamam onaylıyorum": {
     purchase: "explicit_yes",
     refersToQuote: "this_quote",

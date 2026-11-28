@@ -61,8 +61,12 @@ export type Lead = {
   segment?: Segment;
   /** CRM'deki bütçe (USD). */
   budgetUsd?: number;
-  /** Onay gerektiren biletler için uygunluk başvurusunun durumu, bilet koduna göre. */
-  eligibility?: Record<string, "requested" | "approved" | "rejected">;
+  /**
+   * Onay gerektiren biletler (Student, Investor) için uygunluk durumu.
+   * offered: müşteriye "başvuru yapayım mı" diye soruldu, cevap bekleniyor. Başvuru müşterinin adına
+   * yapılan bir işlemdir; müşteri "evet" demeden gönderilmez. declined: müşteri başvuru istemedi.
+   */
+  eligibility?: Record<string, "offered" | "declined" | "requested" | "approved" | "rejected">;
   /** Sunucudaki CRM aşaması; yalnızca ileri gider. */
   crmStage?: string;
   /** CRM'de kayıtlı çekincesi ("Seyahat gerekçesi", "Yatırımcı eşleşme beklentisi"). */

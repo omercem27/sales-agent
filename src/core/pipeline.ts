@@ -117,6 +117,25 @@ export async function handleCustomerMessage(deps: Deps, event: InboundEvent, tod
   const understanding = await understand(deps, before, event.text, ourMessages);
   store.saveUnderstanding(event.eventId, understanding);
 
+  // "Başvuru yapayım mı?" sorumuza cevap: başvuru ancak müşteri izin verirse yapılır.
+  const consent = await settleEligibilityConsent(deps, absorb(before, understanding), understanding, stripQuoted(event.text, ourMessages));
+  if (consent) {
+    const thought = await think(deps, consent.lead, {
+      today,
+      event: "customer_message",
+      channel: event.channel,
+      trigger: event.eventId,
+      understanding,
+      customerText: event.text,
+      ourMessages,
+      force: consent.force,
+    });
+    enqueue(deps, thought, `${before.id}:d${today}:${event.eventId}`);
+    store.saveLead(await syncCrm(deps, thought.lead, understanding, `${event.eventId}`));
+    store.markHandled(event.eventId);
+    return;
+  }
+
   const claim = await settleSegmentClaim(deps, before, absorb(before, understanding), understanding);
   const thought = await think(deps, claim.lead, {
     today,
@@ -236,7 +255,8 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
 
   // --- Karar: tablo → yükümlülük → etkiler → sınırlar -------------------------
   const decision = t.force ? undefined : decide(policy, buildState(lead, ctx, u));
-  const obligated = decision ? withObligations(policy, decision, u) : { action: t.force!.action, mustAnswer: [] };
+  // Zorunlu kararda da müşterinin sorusu cevapsız kalmaz ("evet, belge lazım mı?").
+  const obligated = decision ? withObligations(policy, decision, u) : { action: t.force!.action, mustAnswer: u?.questions ?? [] };
   if (decision) lead = applyEffects(lead, decision, { policy, today: t.today, channel: contextChannel, understanding: u });
   const layer = decision?.layer ?? 3;
   const hasMessage = policy.actions[obligated.action]?.message ?? false;
@@ -372,6 +392,72 @@ type CommerceFailure = {
   quoteGone?: boolean;
 };
 
+/** Onay gerektiren bilet için müşteriden başvuru izni isteyen cümle. */
+function eligibilityQuestion(tierName: string, tierId: string): string {
+  const check = /student/i.test(tierId)
+    ? "öğrenci belgesi ya da .edu e-posta adresiyle öğrenci olduğunuzun doğrulanmasını"
+    : /investor/i.test(tierId)
+      ? "yatırımcı profilinizin değerlendirilmesini"
+      : "uygunluğunuzun değerlendirilmesini";
+  return `${tierName}, organizatörün ${check} gerektiriyor. Sizin adınıza uygunluk başvurusu yapmamı ister misiniz? Bu bir kayıt ya da sipariş değil, yalnızca bir kontrol.`;
+}
+
+/**
+ * Müşteri, "başvuru yapayım mı" sorumuza cevap verdi mi? Olumluysa başvuru şimdi yapılır, olumsuzsa
+ * yapılmaz ve bir daha sorulmaz. Başka bir şey söylediyse (soru, konu değişikliği) karar beklemeye devam eder.
+ */
+// "Başvuru yapayım mı?" sorusuna açık cevaplar. Model bu cevabı satın alma sinyali olarak okumayabilir
+// ("evet başvurun" bir bilet kabulü değildir); izin kararı modelin yorumuna bırakılmaz.
+const CONSENT_YES = /\b(evet|olur|tamam|tabi|tabii|ok(ey)?|yes|sure|please|go ahead|başvur\w*|basvur\w*|apply)\b/iu;
+const CONSENT_NO = /\b(hayır|hayir|istemiyorum|gerek yok|yapmayın|yapmayin|no|nope|don'?t)\b/iu;
+// Kararsız cevap izin sayılmaz ("not sure" içinde "sure" geçse de).
+const CONSENT_UNSURE = /\b(not sure|emin değilim|emin degilim|bilmiyorum|düşüneyim|dusuneyim|belki|maybe)\b/iu;
+
+/** Müşterinin başvuru sorusuna cevabı: evet, hayır ya da belli değil. Tek kelimelik sözcük listesi + modelin okuması. */
+export function eligibilityAnswer(text: string, u: Pick<Understanding, "purchase">): "yes" | "no" | undefined {
+  const own = text.toLocaleLowerCase("tr");
+  if (CONSENT_NO.test(own) || u.purchase === "explicit_no" || u.purchase === "leaning_no") return "no";
+  if (CONSENT_UNSURE.test(own)) return undefined;
+  if (CONSENT_YES.test(own) || u.purchase === "explicit_yes" || u.purchase === "leaning_yes") return "yes";
+  return undefined;
+}
+
+async function settleEligibilityConsent(
+  deps: Deps,
+  lead: Lead,
+  u: Understanding,
+  text: string,
+): Promise<{ lead: Lead; force: NonNullable<Trigger["force"]> } | undefined> {
+  const offered = Object.entries(lead.eligibility ?? {}).filter(([, state]) => state === "offered").map(([id]) => id);
+  if (offered.length === 0) return undefined;
+  if (u.contact === "stop_channel" || u.contact === "stop_all") return undefined;
+  const tierNames = offered.map((id) => deps.catalog.tiers.find((t) => t.id === id)?.name ?? id).join(", ");
+
+  const answer = eligibilityAnswer(text, u);
+  if (answer === "no") {
+    const eligibility = { ...lead.eligibility, ...Object.fromEntries(offered.map((id) => [id, "declined" as const])) };
+    return {
+      lead: { ...lead, eligibility },
+      force: { action: "answer", ruleId: "E004", ruleName: "Uygunluk başvurusu istenmedi", situation: [`Anladım, ${tierNames} için başvuru yapmıyorum.`] },
+    };
+  }
+  if (answer !== "yes") return undefined;
+
+  for (const tierId of offered) {
+    await deps.api.requestEligibility({ leadId: lead.id, tierId, idempotencyKey: `${lead.id}:eligibility:${tierId}` });
+  }
+  const eligibility = { ...lead.eligibility, ...Object.fromEntries(offered.map((id) => [id, "requested" as const])) };
+  return {
+    lead: { ...lead, eligibility },
+    force: {
+      action: "acknowledge",
+      ruleId: "E003",
+      ruleName: "Müşteri uygunluk başvurusuna izin verdi",
+      situation: [`${tierNames} için uygunluk başvurunuzu ilettim; bu bir kayıt ya da sipariş değil. Sonuç gelince size yazacağım.`],
+    },
+  };
+}
+
 /** Sunucunun reddettiği ticaret adımını bir sonraki doğru harekete çevirir. */
 async function onRefusal(deps: Deps, lead: Lead, quote: Quote | undefined, failure: Failure, step: string): Promise<CommerceFailure> {
   const { store, api } = deps;
@@ -400,12 +486,14 @@ async function onRefusal(deps: Deps, lead: Lead, quote: Quote | undefined, failu
     case "ELIGIBILITY_NOT_MET": {
       const tierId = quote?.ticketType;
       if (!tierId) return { ...base, lead: { ...lead, needsReview: true }, fallback: "wait" };
-      await api.requestEligibility({ leadId: lead.id, tierId, idempotencyKey: `${lead.id}:eligibility:${tierId}` });
+      // Başvuru müşterinin adına yapılan bir işlemdir: önce izni istenir, "evet" derse gönderilir
+      // (settleEligibilityConsent). Zaten sorulduysa ya da istemediyse yeniden sorulmaz.
+      if (lead.eligibility?.[tierId]) return { ...base, fallback: "answer" };
       return {
         ...base,
-        lead: { ...lead, eligibility: { ...lead.eligibility, [tierId]: "requested" } },
-        fallback: "acknowledge",
-        situation: [`${tierName} organizatör onayı gerektiriyor. Uygunluk başvurunuzu ilettim; sonuç gelince size yazacağım.`],
+        lead: { ...lead, eligibility: { ...lead.eligibility, [tierId]: "offered" } },
+        fallback: "answer",
+        situation: [eligibilityQuestion(tierName, tierId)],
       };
     }
     default:
@@ -506,6 +594,9 @@ async function makeOffer(
   if (eligibility === "requested") {
     return refuse("acknowledge", [`${tier.name} için uygunluk başvurunuz değerlendiriliyor; sonuç gelince size yazacağım.`], "uygunluk bekleniyor");
   }
+  // Başvuru için izin istendi ama müşteri henüz "evet" demedi, ya da istemedi: başvuru da teklif de yok.
+  if (eligibility === "offered") return refuse("answer", [], "uygunluk başvurusu için müşteri izni bekleniyor");
+  if (eligibility === "declined") return refuse("answer", [], "müşteri uygunluk başvurusu istemedi");
 
   const ask = (campaignCode: string | undefined) =>
     api.requestQuote({
@@ -640,12 +731,16 @@ async function settleSegmentClaim(
     }
     case "needs_approval": {
       const tierId = verdict.saidTier!.id;
-      await deps.api.requestEligibility({ leadId: lead.id, tierId, idempotencyKey: `${lead.id}:eligibility:${tierId}` });
-      next = { ...next, eligibility: { ...next.eligibility, [tierId]: "requested" } };
+      const state = before.eligibility?.[tierId];
+      // Zaten soruldu (cevap bekleniyor) ya da müşteri başvuru istemedi: yeniden sorulmaz.
+      if (state === "offered") return { lead: next, situation: [] };
+      if (state === "declined") return { lead: next, situation: [`Elimizdeki bilgiye göre size uygun bilet ${recordName}.`] };
+      // Başvuru müşterinin adına yapılan bir işlemdir: önce izni istenir (settleEligibilityConsent).
+      next = { ...next, eligibility: { ...next.eligibility, [tierId]: "offered" } };
       return {
         lead: next,
         situation: [
-          `Elimizdeki bilgiye göre size uygun bilet ${recordName}. ${saidName} organizatör onayı gerektiriyor; uygunluk başvurunuzu ilettim, sonuç gelince size yazacağım. Onay gelmeden bilet türünü değiştiremiyorum.`,
+          `Elimizdeki bilgiye göre size uygun bilet ${recordName}. ${saidName} için bilet türünü değiştirebilmem organizatörün onayına bağlı. ${eligibilityQuestion(saidName, tierId)}`,
         ],
       };
     }

@@ -118,6 +118,17 @@ Teslimler: çalışan ürün ve 3-4 dakikalık **canlı** demo (gerçek API ça�
 
 Track'ler (en az birinde derinlik): A satış kararı, B kanallar arası orkestrasyon, C güvenilir rezervasyon ve hata toparlama, D değerlendirmeye dayalı iyileştirme.
 
+## Gerçek bağlantıdan doğrulananlar (28 Kasım, yalnızca okuma istekleriyle)
+
+`npm run sandbox:check` ve iki `GET /runs/{id}/…` isteğiyle görülenler. Hiçbir mesaj gönderilmedi, teklif ya da sipariş açılmadı.
+
+- **Anahtar bir geliştirme çalışmasına bağlı:** `/runs/current` → `kind: "dev"`, saat gerçek zamanlı (`clock.mode: "real"`). Bu çalışmada **24 müşteri** var; 1000 kişilik liste bu anahtarla görünmüyor.
+- **Geliştirme çalışmasındaki müşterilerin tipi kayıtta yazıyor** (`segment`, ayrıca `interested_tier`, `budget_usd`, `key_objection`, `intent_score`, `preferred_language`, `source`). Büyük listede tipin gelmeyeceği söylendi; kod iki durumu da karşılıyor.
+- **Kota:** her cevapta `x-ratelimit-limit: 600` ve `x-ratelimit-remaining` başlıkları geliyor. Birkaç dakikaya yayılan yaklaşık 25 okuma isteğinden sonra kalan değer 58-59 idi: kota dolup yenilenen bir hız sınırı, harcanıp biten bir hak değil. Pencerenin süresi başlıkta yazmıyor.
+- **Başlangıç durumu temiz:** mesaj, teklif, koltuk ayırma, sipariş ve denetim kaydı yok.
+- **Düzeltilen eşlemeler** (`src/core/real-api.ts`): kampanya indirimi `discount_type` + `value` alanlarında, ülke kısıtı `eligible_residence_countries` listesinde; müşterinin şehri ve ülkesi `location` içinde, pazarı `lead_market` alanında. Bunlar düzeltilmeden önce kampanya indirimi 0 okunuyor ve ABD kampanyası herkese açık sanılıyordu.
+- **Biletlerde kontenjan gerçek:** örneğin Student Pass 120 kişilik, 64 boş.
+
 ## Geliştirici araçları
 
 - `POST /dev/evaluate`: kendi çalışmamızı açık senaryolara karşı skorlar.

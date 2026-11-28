@@ -181,3 +181,43 @@ describe("müşteri tipi sunucudan nasıl gelirse gelsin", () => {
     assert.deepEqual(["unkown", "", "vip", null, 3].map(normalizeSegment), [undefined, undefined, undefined, undefined, undefined]);
   });
 });
+
+describe("gerçek sandbox'tan gelen kayıtlar (28 Kasım'da /leads ve /campaigns cevabından)", () => {
+  test("kampanya: discount_type + value, eligible_residence_countries", () => {
+    const early = toCampaign({
+      id: "promo_early_founder",
+      code: "EARLY20",
+      discount_type: "percentage",
+      value: 20,
+      eligible_tiers: ["pass_founder"],
+      eligible_residence_countries: [],
+      starts_at: "2026-10-31T21:00:00.000Z",
+      ends_at: "2027-02-28T20:59:59.000Z",
+      combinable: false,
+      active: true,
+    });
+    assert.deepEqual(early, { code: "EARLY20", tierIds: ["pass_founder"], residentCountry: undefined, kind: "percent", value: 20, validFrom: "2026-10-31", validTo: "2027-02-28" });
+    const us = toCampaign({ code: "USFOUNDER40", discount_type: "fixed_amount", value: 40, eligible_tiers: ["pass_founder"], eligible_residence_countries: ["US"] });
+    assert.deepEqual([us?.kind, us?.value, us?.residentCountry], ["fixed", 40, "US"]);
+  });
+
+  test("müşteri: ülke ve şehir location içinde, pazar lead_market alanında", () => {
+    const lead = toLeadSeed({
+      id: "lead_001",
+      name: "Merve Kaya",
+      location: { city: "New York", state: "NY", country: "US", time_zone: "America/New_York" },
+      preferred_language: "tr-TR",
+      segment: "founder",
+      budget_usd: 350,
+      permissions: { voice: true, whatsapp: true, email: false, opted_out_all: false },
+      deal_stage: "qualified",
+      key_objection: "Value versus online networking",
+      lead_market: "US",
+    });
+    assert.deepEqual(
+      [lead.id, lead.name, lead.city, lead.country, lead.region, lead.segment, lead.budgetUsd, lead.crmStage],
+      ["lead_001", "Merve Kaya", "New York", "US", "US", "founder", 350, "qualified"],
+    );
+    assert.deepEqual(lead.consent, { voice: true, whatsapp: true, email: false });
+  });
+});

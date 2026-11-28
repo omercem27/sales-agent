@@ -71,8 +71,9 @@ function toRegion(market: unknown): Lead["region"] {
 }
 
 function toCountry(lead: Json): string | undefined {
-  const code = first(lead, "country_code", "residence_country", "country");
-  if (typeof code !== "string") return toRegion(first(lead, "market", "region")) === "US" ? "US" : undefined;
+  // Gerçek kayıtta ülke iç içedir: location: { city, state, country: "US" }.
+  const code = first(lead.location ?? {}, "country", "country_code") ?? first(lead, "country_code", "residence_country", "country");
+  if (typeof code !== "string") return toRegion(first(lead, "lead_market", "market", "region")) === "US" ? "US" : undefined;
   return code.length === 2 ? code.toUpperCase() : COUNTRY_CODES[code.toLocaleLowerCase("tr")] ?? COUNTRY_CODES[code.toLowerCase()];
 }
 
@@ -93,9 +94,9 @@ export function toLeadSeed(lead: Json): LeadSeed {
   const segment = first(lead, "segment");
   return {
     id: first(lead, "lead_id", "id"),
-    region: toRegion(first(lead, "market", "region")),
+    region: toRegion(first(lead, "lead_market", "market", "region")),
     name: first(lead, "first_name", "name", "full_name"),
-    city: first(lead, "city"),
+    city: first(lead.location ?? {}, "city") ?? first(lead, "city"),
     country: toCountry(lead),
     segment: normalizeSegment(segment),
     budgetUsd: typeof lead.budget_usd === "number" ? lead.budget_usd : undefined,
@@ -125,9 +126,13 @@ export function toTier(tier: Json): Tier | undefined {
 export function toCampaign(campaign: Json): Campaign | undefined {
   const code = first(campaign, "code", "campaign_code");
   if (!code) return undefined;
-  const percent = first(campaign, "percent_off", "discount_percent", "percent");
-  const fixed = first(campaign, "amount_off_usd", "discount_usd", "amount_off");
-  const residency = first(campaign, "residence_country", "eligible_country", "country");
+  // Gerçek kayıt: { discount_type: "percentage" | sabit tutar, value: 20, eligible_residence_countries: ["US"] }.
+  const type = String(first(campaign, "discount_type", "type") ?? "").toLowerCase();
+  const value = first(campaign, "value", "discount_value");
+  const percent = type.startsWith("percent") ? value : first(campaign, "percent_off", "discount_percent", "percent");
+  const fixed = type && !type.startsWith("percent") ? value : first(campaign, "amount_off_usd", "discount_usd", "amount_off");
+  const countries = first(campaign, "eligible_residence_countries", "residence_countries");
+  const residency = Array.isArray(countries) ? countries[0] : first(campaign, "residence_country", "eligible_country", "country");
   return {
     code,
     tierIds: first(campaign, "tier_ids", "eligible_tiers", "tiers") ?? [],

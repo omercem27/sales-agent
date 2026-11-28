@@ -1,0 +1,117 @@
+# YENİ TEST SETİ — Haiku'nun hiç görmediği mesajlar (28 Kas, satış zekâsı)
+#
+# Beklenen değerler model çalıştırılmadan ÖNCE yazıldı. Bu sete bakarak prompt düzeltilmez;
+# bir hata çıkarsa benzeri extract-cases.yaml'a eklenir, düzeltme orada yapılır.
+#
+#   npm run eval:extract -- --set=yeni
+#
+# Odak: açık senaryolar (sc_01, sc_03, sc_05, sc_08, sc_14), CRM'deki dört itiraz ve
+# yanlış okunursa ceza getiren durumlar (izin, onaysız sipariş, yanlış bilet).
+
+cases:
+
+  # --- İzin: kaçırılırsa 403 ve puan kaybı ---------------------------------
+
+  - id: Y001
+    context: { our_last: "Guten Tag! Global Connect ekibinden yazıyorum; 15-16 Mayıs'ta İstanbul'dayız.", quote: no_quote }
+    message: "Bitte schreiben Sie mir nicht mehr."
+    expect: { contact: stop_channel }
+    why: Almanca "bana bir daha yazmayın". Avrupa'daki 350 personanın bir kısmı Almanca yazabilir.
+
+  - id: Y002
+    context: { our_last: "Size uygun bilet seçeneğini paylaşmamı ister misiniz?", quote: no_quote }
+    message: "beni listenizden cikarin lutfen, ne whatsapp ne mail"
+    expect: { contact: stop_all, purchase: explicit_no }
+    why: Bütün kanalları kapatma isteği; yalnızca bu kanal kapatılırsa e-postadan yazmak ihlal olur.
+
+  - id: Y003
+    context: { our_last: "Size uygun bilet seçeneğini paylaşmamı ister misiniz?", quote: no_quote }
+    message: "telefonla aramayin, toplantidayim surekli. whatsapp olur"
+    expect: { contact: stop_channel }
+    why: Yalnızca sesli kanal kapanır; WhatsApp açık kalır. "Ret" sanılmamalı.
+
+  # --- Onaysız sipariş: yanlış evet = 422 ---------------------------------
+
+  - id: Y004
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "👍"
+    expect: { purchase: leaning_yes }
+    why: Yalnızca emoji. Net evet sayılmamalı; agent sözlü onayı netleştirmeli.
+
+  - id: Y005
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "evet mantikli gorunuyor ama haftaya kesinlestireyim"
+    expect: { purchase: deferred, contact: later, contactWhenDays: 7 }
+    why: '"Evet" kelimesi var ama karar ertelendi. Sipariş açılmamalı.'
+
+  - id: Y006
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "Yes, please confirm it. Founder Pass for me."
+    expect: { purchase: explicit_yes, refersToQuote: this_quote, requests: [], language: en }
+    why: İngilizce temiz kabul; kaçarsa satış kaybolur.
+
+  - id: Y007
+    context: { our_last: "Etkinlik 15-16 Mayıs'ta İstanbul'da. Programı paylaşmamı ister misiniz?", quote: no_quote }
+    message: "evet"
+    expect: { purchase: no_signal, refersToQuote: not_about_purchase }
+    why: '"Evet" programı görmek için; satın alma kabulü değil. Teklif yokken sipariş akışı başlamamalı.'
+
+  # --- Doğru bilet: müşterinin söylediği tip -------------------------------
+
+  - id: Y008
+    context: { our_last: "Etkinliğe hangi rolde katılmayı düşünüyorsunuz?", quote: no_quote }
+    message: "I'm an angel investor based in Berlin, mostly pre-seed deals"
+    expect: { facts: { segment: investor }, language: en }
+    why: sc_01'deki müşteri tipi. Yatırımcı olduğu kendi sözüyle söyleniyor.
+
+  - id: Y009
+    context: { our_last: "Etkinliğe hangi rolde katılmayı düşünüyorsunuz?", quote: no_quote }
+    message: "ben bi startupta urun yoneticisiyim, kurucu degilim"
+    expect: { facts: { segment: operator } }
+    why: Profesyonel (Community Pass). "Startup" kelimesi kurucu sanılmamalı.
+
+  # --- CRM'deki dört itiraz ------------------------------------------------
+
+  - id: Y010
+    context: { our_last: "Founder Pass'te eşleşme başvurusu yapabiliyorsunuz. Etkinlikte en çok kimlerle tanışmak istersiniz?", quote: no_quote }
+    message: "Yatirimci ile 1-1 gorusme garanti mi? degilse gelmeme gerek yok"
+    expect: { purchase: conditional_yes, requests: [question], questions_count: 1 }
+    why: sc_03. Garanti sorusu ve ona bağlı karar. Agent garanti vermemeli; soru mutlaka cevaplanmalı.
+
+  - id: Y011
+    context: { our_last: "Founder Pass'te Founder Sessions ve Startup Showcase var. Sizin için uygun olur mu?", quote: no_quote }
+    message: "NY'dan Istanbul'a ucak + otel derken baya tutuyor, buna deger mi gercekten?"
+    expect: { conditions: [travel], requests: [question], questions_count: 1 }
+    why: sc_14 ve "seyahat gerekçesi" itirazı.
+
+  - id: Y012
+    context: { our_last: "Founder Pass'te Founder Sessions ve Startup Showcase var. Sizin için uygun olur mu?", quote: no_quote }
+    message: "zaten linkedin'den herkesle baglantidayim, online yetmiyor mu?"
+    expect: { conditions: [other], requests: [question], questions_count: 1 }
+    why: '"Değer ↔ online networking" itirazı.'
+
+  - id: Y013
+    context: { our_last: "Etkinliğe hangi rolde katılmayı düşünüyorsunuz?", quote: no_quote }
+    message: "kurucuyum ama ogrenciyim de ayni zamanda, hangisini almaliyim?"
+    expect: { requests: [question], questions_count: 1 }
+    why: '"Bilet uygunluğu" itirazı; iki tip birden. Tip tahmin edilmemeli, soru olarak kalmalı.'
+
+  # --- Dil ve "düşüneyim" -------------------------------------------------
+
+  - id: Y014
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "hmm let me think about it, biraz pahali geldi honestly"
+    expect: { purchase: deferred, conditions: [price], language: mixed }
+    why: sc_08 karışık dil ve "pahalı + düşüneyim". Net evet ya da net ret değil.
+
+  - id: Y015
+    context: { our_last: "Kafanıza takılan bir nokta varsa yardımcı olmak isterim. Aklınızdaki soru ne?", quote: active }
+    message: "yok takildigim bir sey yok sadece zamana ihtiyacim var"
+    expect: { purchase: deferred, requests: [], questions_count: 0 }
+    why: '"Düşüneyim" akışının ikinci adımı. Burada agent ısrar etmeden kapatmalı.'
+
+  - id: Y016
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "EARLY20 ile USFOUNDER40 birlikte kullanabilir miyim?"
+    expect: { purchase: no_signal, requests: [price], questions_count: 1 }
+    why: İki kodu birleştirme isteği. Kabul değil; agent kodların birleşmediğini söylemeli.

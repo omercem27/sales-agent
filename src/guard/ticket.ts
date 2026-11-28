@@ -29,9 +29,11 @@ export function checkTicket(text: string, ctx: TicketContext | undefined): Guard
   if (!ctx) return { ok: true };
   const mentioned = mentionedTickets(text, ctx.names);
 
-  // Teklif, onay ve teyit mesajlarında yalnızca teklifteki bilet geçebilir.
+  // Teklif, onay ve teyit mesajlarında yalnızca teklifteki bilet geçebilir. Tek istisna: müşterinin
+  // istediği ama verilemeyen bilet ("Community Pass sunamıyorum, size Founder Pass sunabiliyorum").
   if (ctx.offering && ctx.offered) {
-    const other = mentioned.filter((name) => name !== ctx.offered);
+    const allowed = new Set([ctx.offered, ...(ctx.related ?? [])]);
+    const other = mentioned.filter((name) => !allowed.has(name));
     if (other.length > 0) return fail(`Teklif ${ctx.offered} için; mesajda ${other.join(", ")} geçiyor. Yalnızca ${ctx.offered} yazılmalı.`);
     return { ok: true };
   }

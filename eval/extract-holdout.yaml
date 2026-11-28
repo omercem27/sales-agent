@@ -94,3 +94,30 @@ cases:
     message: "2 kisi icin 400 olur mu"
     expect: { requests: [price, change], facts: { teamSize: 2 } }
     why: Pazarlık ve kişi sayısı değişikliği aynı cümlede; kabul değil.
+
+  # ---- Tipi cevaptan çıkarma (model görmeden yazıldı) ----
+
+  - id: H015
+    context: { our_last: "Size uygun olup olmadığını anlayabilmem için kısaca sorayım: şu sıralar ne üzerinde çalışıyorsunuz?", quote: no_quote }
+    message: "ortagimla bir healthtech sirketi kurduk gecen sene, londradayiz"
+    expect: { facts: { segment: founder, segmentBasis: inferred } }
+    why: Kurucu olduğunu anlatıyor, adını söylemiyor.
+
+  - id: H016
+    context: { our_last: "Size doğru bilgiyi verebilmem için: etkinliğe kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılırdınız?", quote: no_quote }
+    message: "startuplara yatirim yapmayi dusunuyorum ileride, simdilik sadece merak"
+    expect: { facts: { segment: null } }
+    why: Niyet, tip değil; henüz yatırımcı olduğunu söylemiyor.
+
+  - id: H017
+    context: { our_last: "Size doğru bilgiyi verebilmem için: etkinliğe kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılırdınız?", quote: no_quote }
+    message: "profesyonel. amazon'da calisiyorum"
+    expect: { facts: { segment: operator, segmentBasis: stated } }
+    why: Sorumuzdaki kelimeyle cevap.
+
+  - id: H018
+    context: { our_last: "Size uygun olup olmadığını anlayabilmem için kısaca sorayım: şu sıralar ne üzerinde çalışıyorsunuz?", quote: no_quote }
+    message: "kardesim kurucu, onun icin bakiyorum aslinda"
+    expect: { facts: { segment: null } }
+    why: Başkasının tipi; müşterinin kendi tipi bilinmiyor.
+

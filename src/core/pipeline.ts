@@ -12,6 +12,7 @@
 import type { Brain, ComposeInput } from "../brain/brain.ts";
 import { NEUTRAL_UNDERSTANDING, templateFor } from "../brain/brain.ts";
 import { type Campaign, planOffer, reconcileSegment, type SegmentConflictMode, type Tier, tierFor } from "../brain/catalog.ts";
+import { type FirstTouchVariant, isBlankLead, loadFirstTouchVariants, pickVariant, renderVariant } from "../brain/first-touch.ts";
 import { applyLimits, decide, type LimitedDecision, type Policy } from "../brain/policy.ts";
 import {
   absorb,
@@ -44,6 +45,8 @@ export type Deps = {
 };
 
 const OFFERS = ["quote_and_offer", "requote"];
+/** Tip bilinmiyorken bu aksiyonların mesajı tip sorusuyla biter. */
+const ASK_ROLE_WITH = ["answer", "handle_objection", "follow_up", "first_touch"];
 /** Bir görüşmede bizim en çok kaç cümle kuracağımız (sunucu sınırı 40 tur ya da 10 dakika). */
 const MAX_CALL_TURNS = 10;
 
@@ -110,7 +113,7 @@ export async function handleCustomerMessage(deps: Deps, event: InboundEvent, tod
   const understanding = await understand(deps, before, event.text, ourMessages);
   store.saveUnderstanding(event.eventId, understanding);
 
-  const claim = await settleSegmentClaim(deps, absorb(before, understanding));
+  const claim = await settleSegmentClaim(deps, before, absorb(before, understanding), understanding);
   const thought = await think(deps, claim.lead, {
     today,
     event: "customer_message",
@@ -159,8 +162,8 @@ export async function handleSystemEvent(deps: Deps, event: ApiEvent, today: numb
   const rejected: string[] = [];
   if (lead.claimedSegment && tierFor(lead.claimedSegment, deps.catalog.tiers)?.id === event.tierId) {
     const { claimedSegment, ...rest } = lead;
-    lead = event.approved ? { ...rest, facts: { ...rest.facts, segment: claimedSegment } } : rest;
-    const crmTier = tierFor(lead.segment, deps.catalog.tiers);
+    lead = event.approved ? { ...rest, facts: { ...rest.facts, segment: claimedSegment, segmentBasis: "stated" } } : rest;
+    const crmTier = tierFor(segmentOf(lead), deps.catalog.tiers);
     if (!event.approved && crmTier) rejected.push(`Kayıtlı profilinize göre size ${crmTier.name} sunabiliyorum.`);
   }
   store.saveLead(lead);
@@ -289,21 +292,42 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
   let text: string | null = null;
   if (willSend && !channel) notes.push("açık kanal yok");
   if (willSend && channel) {
-    text = await writeMessage(
-      deps,
-      {
-        action,
-        channel,
-        language: languageOf(lead, u?.language),
-        lead,
-        quote,
-        orderState,
-        situation,
-        mustAnswer: obligated.mustAnswer,
-        history: store.history(lead.id),
-      },
-      notes,
-    );
+    // Tipi müşterinin anlattıklarından çıkardıysak teklif bunu açıkça söyler: yanlışsa müşteri düzeltir,
+    // doğrulamak için ayrı bir mesaj harcanmaz.
+    const inferred = !lead.segment && lead.facts.segmentBasis === "inferred" ? lead.facts.segment : undefined;
+    if (inferred && OFFERS.includes(action) && quote) {
+      situation.push(
+        `${quote.tierName ?? "Bu bilet"} biletini, anlattıklarınızdan ${SEGMENT_TR[inferred]} olduğunuzu anladığım için öneriyorum; yanlış anladıysam söylemeniz yeterli.`,
+      );
+    }
+    // Tipi bilmiyorsak ve müşteri bir şey sorduysa: cevabın sonunda tipi de sorarız (ayrı mesaj harcanmaz).
+    const roleAsks = lead.roleAsks ?? 0;
+    const roleLimit = Number((policy.limits as Record<string, unknown>).role_asks_per_lead ?? 3);
+    const unknownType = segmentOf(lead) === undefined && !lead.guarded && !lead.claimedSegment;
+    const askRole = unknownType && ASK_ROLE_WITH.includes(action) && roleAsks < roleLimit;
+    const input: ComposeInput = {
+      action,
+      channel,
+      language: languageOf(lead, u?.language),
+      lead,
+      quote,
+      orderState,
+      situation,
+      mustAnswer: obligated.mustAnswer,
+      history: store.history(lead.id),
+      askRole,
+    };
+    const generic = genericFirstTouch(deps, input);
+    if (generic) {
+      text = generic.text;
+      lead = { ...lead, variants: { ...lead.variants, first_touch: generic.variant } };
+      notes.push(`hazır ilk mesaj: ${generic.variant}`);
+    } else {
+      text = await writeMessage(deps, input, notes);
+    }
+    if (text !== null && unknownType && (askRole || action === "ask_discovery" || action === "first_touch")) {
+      lead = { ...lead, roleAsks: roleAsks + 1 };
+    }
   }
 
   store.logDecision({
@@ -531,21 +555,35 @@ function ticketContext(deps: Deps, input: ComposeInput): TicketContext {
   };
 }
 
+const SEGMENT_TR: Record<string, string> = { founder: "kurucu", investor: "yatırımcı", operator: "profesyonel", student: "öğrenci" };
+
 /**
- * CRM kaydındaki tip ile müşterinin az önce söylediği tip çelişiyorsa hangisinin geçerli olduğuna karar verir
- * (policy/rules.yaml: ticketing.on_segment_conflict). Geçerli sayılmayan söz bilet seçimine girmez;
- * organizatör onayı gerektiren bir bilet içinse başvurusu yapılır, değilse CRM'e not düşülür.
+ * Elimizdeki tip ile müşterinin az önce söylediği (ya da cevabından çıkardığımız) tip çelişiyorsa hangisinin
+ * geçerli olduğuna karar verir (catalog.ts reconcileSegment; rules.yaml ticketing.on_segment_conflict).
+ * Geçerli sayılmayan söz bilet seçimine girmez: organizatör onayı gerektiren bir bilet içinse başvurusu
+ * yapılır, değilse CRM'e not düşülür.
  */
-async function settleSegmentClaim(deps: Deps, lead: Lead): Promise<{ lead: Lead; situation: string[] }> {
-  const said = lead.facts.segment;
+async function settleSegmentClaim(deps: Deps, before: Lead, lead: Lead, u: Understanding): Promise<{ lead: Lead; situation: string[] }> {
+  const said = u.facts.segment;
+  if (!said) return { lead, situation: [] };
   const mode = ((deps.policy.raw.ticketing as { on_segment_conflict?: SegmentConflictMode } | undefined)?.on_segment_conflict ??
     "crm_unless_approved") as SegmentConflictMode;
-  const verdict = reconcileSegment({ crm: lead.segment, said, eligibility: lead.eligibility }, deps.catalog.tiers, mode);
-  if (verdict.accepted || !said) return { lead, situation: [] };
+  const record = before.facts.segment ?? before.segment;
+  const recordBasis = before.facts.segment ? (before.facts.segmentBasis ?? "stated") : "crm";
+  const verdict = reconcileSegment(
+    { record, recordBasis, said, saidBasis: u.facts.segmentBasis, eligibility: lead.eligibility },
+    deps.catalog.tiers,
+    mode,
+  );
+  if (verdict.accepted) return { lead, situation: [] };
 
-  const { segment: _claimed, ...facts } = lead.facts;
+  // Kayıt geçerli kalır: yeni söylenen tip bilet seçimine girmez.
+  const { segment: _said, segmentBasis: _basis, ...rest } = lead.facts;
+  const facts = { ...rest, ...(before.facts.segment ? { segment: before.facts.segment, segmentBasis: before.facts.segmentBasis } : {}) };
+  if (verdict.status === "weak") return { lead: { ...lead, facts }, situation: [] };
+
   let next: Lead = { ...lead, facts, claimedSegment: said };
-  const crmName = verdict.crmTier?.name ?? "kayıtlı bilet";
+  const recordName = verdict.recordTier?.name ?? "kayıtlı bilet";
   const saidName = verdict.saidTier?.name ?? said;
 
   switch (verdict.status) {
@@ -556,21 +594,21 @@ async function settleSegmentClaim(deps: Deps, lead: Lead): Promise<{ lead: Lead;
       return {
         lead: next,
         situation: [
-          `Kaydınıza göre size uygun bilet ${crmName}. ${saidName} organizatör onayı gerektiriyor; uygunluk başvurunuzu ilettim, sonuç gelince size yazacağım. Onay gelmeden bilet türünü değiştiremiyorum.`,
+          `Elimizdeki bilgiye göre size uygun bilet ${recordName}. ${saidName} organizatör onayı gerektiriyor; uygunluk başvurunuzu ilettim, sonuç gelince size yazacağım. Onay gelmeden bilet türünü değiştiremiyorum.`,
         ],
       };
     }
     case "pending":
       return { lead: next, situation: [`${saidName} için uygunluk başvurunuz değerlendiriliyor; sonuç gelmeden bilet türünü değiştiremiyorum.`] };
     case "rejected":
-      return { lead: next, situation: [`${saidName} için uygunluk başvurunuz onaylanmadı; kayıtlı profilinize göre size ${crmName} sunabiliyorum.`] };
+      return { lead: next, situation: [`${saidName} için uygunluk başvurunuz onaylanmadı; elimizdeki bilgiye göre size ${recordName} sunabiliyorum.`] };
     case "profile_decides": {
       let noted = false;
       try {
         await deps.api.logActivity({
           leadId: lead.id,
           type: "follow_up_task",
-          summary: `Müşteri tipini "${said}" olarak bildirdi; CRM kaydında "${lead.segment}". Bilet kayda göre seçildi (${crmName}). Kayıt güncellenmeli mi kontrol edilsin.`,
+          summary: `Müşteri tipini "${said}" olarak bildirdi; elimizdeki kayıt "${record}" (${recordBasis}). Bilet kayda göre seçildi (${recordName}). Kayıt güncellenmeli mi kontrol edilsin.`,
           idempotencyKey: `${lead.id}:segment-claim:${said}`,
         });
         noted = true;
@@ -580,12 +618,29 @@ async function settleSegmentClaim(deps: Deps, lead: Lead): Promise<{ lead: Lead;
       return {
         lead: { ...next, needsReview: true },
         situation: [
-          `Bilet türü kayıtlı profilinize göre belirleniyor; kaydınıza göre size ${crmName} sunabiliyorum, ${saidName} sunamıyorum.` +
+          `Bilet türü ilk verdiğiniz bilgiye göre belirlendi; size ${recordName} sunabiliyorum, ${saidName} sunamıyorum.` +
             (noted ? " Söylediğinizi organizatöre not olarak ilettim." : ""),
         ],
       };
     }
   }
+  return { lead: next, situation: [] };
+}
+
+let cachedVariants: FirstTouchVariant[] | undefined;
+
+/**
+ * Müşteri hakkında hiçbir şey bilmiyorsak ilk mesaj modelle yazılmaz: hazır sürümlerden biri gönderilir
+ * (bkz. brain/first-touch.ts). Sürüm denetimden geçemezse `null` döner ve normal yola düşülür.
+ */
+function genericFirstTouch(deps: Deps, input: ComposeInput): { text: string; variant: string } | null {
+  if (input.action !== "first_touch" || input.channel === "voice" || !isBlankLead(input.lead)) return null;
+  cachedVariants ??= loadFirstTouchVariants();
+  const variant = pickVariant(input.lead.id, cachedVariants);
+  const text = variant && renderVariant(variant, input.language, input.lead, deps.catalog.tiers);
+  if (!variant || !text) return null;
+  const ok = checkDraft({ channel: input.channel, text }, input.lead, allowedNumbers(deps, undefined), ticketContext(deps, input)).ok;
+  return ok ? { text, variant: variant.id } : null;
 }
 
 /**
@@ -653,7 +708,7 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
     store.addCallTurn({ key: `${callId}:c${turn + 1}`, leadId: lead.id, day: today, from: "customer", text: reply.customerText });
     const ourMessages = store.ourRecentMessages(lead.id);
     lastUnderstanding = await understand(deps, lead, reply.customerText, ourMessages);
-    const claim = await settleSegmentClaim(deps, absorb(lead, lastUnderstanding));
+    const claim = await settleSegmentClaim(deps, lead, absorb(lead, lastUnderstanding), lastUnderstanding);
     const thought = await think(deps, claim.lead, {
       today,
       event: "customer_message",

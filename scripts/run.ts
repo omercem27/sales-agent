@@ -23,6 +23,7 @@ import { loadPolicy } from "../src/brain/policy.ts";
 import { Store } from "../src/core/db.ts";
 import { Llm } from "../src/core/llm.ts";
 import { runDay } from "../src/core/loop.ts";
+import { firstTouchStats } from "../src/brain/first-touch.ts";
 import type { Deps } from "../src/core/pipeline.ts";
 import { RealApi } from "../src/core/real-api.ts";
 import { SandboxClient } from "../src/core/sandbox-client.ts";
@@ -81,6 +82,10 @@ for (;;) {
         (summary.halted ? ` · DURDU: ${summary.halted}` : ""),
     );
     for (const error of summary.errors) console.log(`  hata: ${error}`);
+    // Hazır ilk mesaj sürümlerinin sonuçları: "vazgeçti" oranı yüksek olan sürüm playbook.yaml'dan silinir.
+    for (const s of firstTouchStats(store.leadIds().map((id) => store.getLead(id)))) {
+      console.log(`  ilk mesaj "${s.variant}": ${s.sent} gönderildi, ${s.replied} cevap, ${s.typeLearned} tipi öğrenildi, ${s.ordered} sipariş, ${s.stopped} vazgeçti`);
+    }
   } catch (error) {
     // Kimlik, bakiye ya da ağ hatası: bu tur atlanır, sonraki turda yeniden denenir. Kuyruk yerinde durur.
     console.error(`Tur tamamlanamadı: ${error instanceof Error ? error.message : String(error)}`);

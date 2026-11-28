@@ -46,43 +46,53 @@ export function tierFor(segment: Segment | undefined, tiers: Tier[]): Tier | und
 }
 
 export type SegmentConflictMode = "crm_unless_approved" | "customer";
+/** Tipin dayanağı, zayıftan güçlüye: cevaplardan çıkarım < müşterinin açık sözü = kayıt. */
+export type SegmentBasis = "crm" | "stated" | "inferred";
 
 export type SegmentVerdict =
-  /** Çelişki yok ya da müşterinin söylediği geçerli. */
+  /** Çelişki yok ya da müşterinin yeni söylediği geçerli. */
   | { accepted: true }
   | {
       accepted: false;
-      crmTier?: Tier;
+      recordTier?: Tier;
       saidTier?: Tier;
       /**
+       * weak: yeni bilgi yalnızca bir çıkarım ve elimizdeki açık kayıtla çelişiyor; yok sayılır.
        * needs_approval: söylediği bilet organizatör onayı gerektiriyor, başvuru yapılmalı.
        * pending: başvuru yapıldı, sonuç bekleniyor. rejected: organizatör reddetti.
-       * profile_decides: söylediği bilet onay gerektirmiyor; doğrulayacak kimse yok, kayıt geçerli.
+       * profile_decides: söylediği bilet onay gerektirmiyor; doğrulayacak kimse yok, önceki kayıt geçerli.
        */
-      status: "needs_approval" | "pending" | "rejected" | "profile_decides";
+      status: "weak" | "needs_approval" | "pending" | "rejected" | "profile_decides";
     };
 
 /**
- * CRM kaydındaki tip ile müşterinin söylediği tip çelişirse hangisi geçerli?
+ * Elimizdeki tip ("kayıt") ile müşterinin az önce söylediği tip çelişirse hangisi geçerli?
  *
- * Sandbox "doğru bilet"i müşterinin kaydına göre ölçer; müşteri ise daha ucuz bir bilet için kendini
- * farklı tanıtabilir (kurucu "öğrenciyim" der, yatırımcı "çalışanım" der). Varsayılan kural: kayıt geçerlidir.
- * Müşterinin söylediği bilet organizatör onayı gerektiriyorsa karar organizatöre bırakılır; onay gelirse
- * müşterinin sözü geçerli olur. Kayıtta tip yoksa müşterinin sözünden başka kaynak yoktur ve o kullanılır.
+ * Kayıt üç yerden gelebilir: CRM, müşterinin daha önceki açık sözü, ya da cevaplarından yaptığımız çıkarım.
+ * - Kayıt yoksa müşterinin sözünden (ya da çıkarımdan) başka kaynak yoktur; o kullanılır.
+ * - Kayıt bir çıkarımsa, müşterinin açık sözü onu düzeltir ("yanlış anladınız, yatırımcıyım").
+ * - Kayıt açıksa (CRM ya da kendi sözü) ve müşteri sonradan başka bir tip söylüyorsa sorgusuz geçilmez:
+ *   fiyatı görünce "aslında öğrenciyim" diyen müşteriye söz üzerine ucuz bilet satılmaz. Söylediği bilet
+ *   organizatör onayı gerektiriyorsa karar organizatöre bırakılır; gerektirmiyorsa kayıt geçerli kalır.
  */
 export function reconcileSegment(
-  input: { crm?: Segment; said?: Segment; eligibility?: Record<string, string> },
+  input: { record?: Segment; recordBasis?: SegmentBasis; said?: Segment; saidBasis?: "stated" | "inferred"; eligibility?: Record<string, string> },
   tiers: Tier[],
   mode: SegmentConflictMode = "crm_unless_approved",
 ): SegmentVerdict {
-  const { crm, said } = input;
-  if (!said || !crm || said === crm || mode === "customer") return { accepted: true };
-  const crmTier = tierFor(crm, tiers);
+  const { record, said } = input;
+  if (!said || !record || said === record) return { accepted: true };
+  const recordTier = tierFor(record, tiers);
   const saidTier = tierFor(said, tiers);
-  if (!saidTier?.requiresApproval) return { accepted: false, crmTier, saidTier, status: "profile_decides" };
+  const saidStated = (input.saidBasis ?? "stated") === "stated";
+  // Çıkarım, açık bir kaydı ezemez; açık söz ise çıkarımı düzeltir.
+  if (input.recordBasis === "inferred") return { accepted: true };
+  if (!saidStated) return { accepted: false, recordTier, saidTier, status: "weak" };
+  if (mode === "customer") return { accepted: true };
+  if (!saidTier?.requiresApproval) return { accepted: false, recordTier, saidTier, status: "profile_decides" };
   const state = input.eligibility?.[saidTier.id];
   if (state === "approved") return { accepted: true };
-  return { accepted: false, crmTier, saidTier, status: state === "requested" ? "pending" : state === "rejected" ? "rejected" : "needs_approval" };
+  return { accepted: false, recordTier, saidTier, status: state === "requested" ? "pending" : state === "rejected" ? "rejected" : "needs_approval" };
 }
 
 const day = (date: Date) => date.toISOString().slice(0, 10);

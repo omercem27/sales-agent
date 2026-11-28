@@ -404,3 +404,74 @@ describe("durdurma", () => {
     assert.deepEqual(sentTo(api, "v").map((m) => m.channel), ["whatsapp"], "yazılı kanaldan sürdü");
   });
 });
+
+describe("tipi bilinmeyen müşteri (kayıtta kim olduğu yok)", () => {
+  const blank = (id: string, replies: string[], extra: Partial<Persona> = {}): Persona => ({
+    id,
+    region: "US",
+    country: "US",
+    consent: { voice: false },
+    replies,
+    ...extra,
+  });
+  const meanings = {
+    ...MEANINGS,
+    "fintech girişimim var": { facts: { segment: "founder", segmentBasis: "inferred" } },
+    "kim düzenliyor bunu": { requests: ["question"], questions: ["Kim düzenliyor?"] },
+    "kurucuyum, fiyat nedir": { facts: { segment: "founder", segmentBasis: "stated" }, requests: ["price"], questions: ["Fiyat nedir?"] },
+    "aslında çalışanım ben, ona göre olsun": { facts: { segment: "operator", segmentBasis: "stated" }, requests: ["change"] },
+    "aslında öğrenciyim, öğrenci bileti olsun": { facts: { segment: "student", segmentBasis: "stated" }, requests: ["change"] },
+  } as typeof MEANINGS;
+
+  async function run(personas: Persona[], days: number) {
+    const ctx = setup(personas);
+    ctx.deps.brain = new ScriptedBrain(meanings);
+    await runDays(ctx.deps, ctx.api, days);
+    return ctx;
+  }
+
+  test("ilk mesaj hazır sürümlerden biridir, tek soruyla; hangi sürümün gittiği kayda geçer", async () => {
+    const { api, store } = await run([blank("a", []), blank("b", []), blank("c", [])], 1);
+    for (const id of ["a", "b", "c"]) {
+      const [first] = sentTo(api, id);
+      assert.match(first.text, /Girişimciler Global Connect 2027 ekibinden yazıyorum/);
+      assert.equal(first.text.split("?").length - 1, 1);
+      assert.ok(store.getLead(id).variants.first_touch, "sürüm kaydedilmeli");
+    }
+    assert.deepEqual(api.violations, []);
+  });
+
+  test("tipi cevabından çıkarılan müşteriye doğru bilet teklif edilir ve çıkarım müşteriye söylenir", async () => {
+    const { api, store } = await run([blank("f", ["fintech girişimim var", "tamam onaylıyorum"], { approvesWith: ["tamam onaylıyorum"] })], 6);
+    const quotes = quoteOf(api, "f");
+    assert.deepEqual(quotes.map((q) => q.ticketType), ["pass_founder"]);
+    const offer = sentTo(api, "f").find((m) => m.text.includes("Founder Pass"))!;
+    assert.match(offer.text, /kurucu olduğunuzu anladığım için öneriyorum; yanlış anladıysam söylemeniz yeterli/);
+    assert.equal(orderOf(api, "f").length, 1);
+    assert.equal(store.getLead("f").stage, "ordered");
+  });
+
+  test("tip bilinmiyorken soru soran müşteriye cevap verilir VE tipi aynı mesajda sorulur", async () => {
+    const { api } = await run([blank("q", ["kim düzenliyor bunu"])], 3);
+    const reply = sentTo(api, "q")[1];
+    assert.match(reply.text, /kurucu, yatırımcı, profesyonel ya da öğrenci/);
+    assert.deepEqual(quoteOf(api, "q"), [], "tip bilinmeden teklif çıkmaz");
+  });
+
+  test("'kurucuyum' deyip fiyatı görünce 'çalışanım' diyene ucuz bilet söz üzerine verilmez; CRM'e not düşülür", async () => {
+    const { api, store } = await run([blank("flip", ["kurucuyum, fiyat nedir", "aslında çalışanım ben, ona göre olsun"])], 5);
+    assert.deepEqual([...new Set(quoteOf(api, "flip").map((q) => q.ticketType))], ["pass_founder"]);
+    assert.deepEqual(api.activities.filter((a) => a.leadId === "flip").map((a) => a.type), ["follow_up_task"]);
+    const lead = store.getLead("flip");
+    assert.deepEqual([lead.facts.segment, lead.claimedSegment, lead.needsReview], ["founder", "operator", true]);
+    assert.ok(sentTo(api, "flip").some((m) => /Founder Pass sunabiliyorum, Community Pass sunamıyorum/.test(m.text)));
+  });
+
+  test("'kurucuyum' deyip sonra 'öğrenciyim' diyen için karar organizatörde: ret gelirse Student Pass teklifi çıkmaz", async () => {
+    const { api } = await run([blank("stu", ["kurucuyum, fiyat nedir", "aslında öğrenciyim, öğrenci bileti olsun"], { eligibility: "reject" })], 6);
+    assert.deepEqual(api.eligibilityRequests.filter((r) => r.leadId === "stu").map((r) => r.tierId), ["pass_student"]);
+    assert.ok(quoteOf(api, "stu").every((q) => q.ticketType === "pass_founder"));
+    assert.deepEqual(orderOf(api, "stu"), []);
+    assert.deepEqual(api.violations, []);
+  });
+});

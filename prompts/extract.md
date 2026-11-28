@@ -91,7 +91,16 @@ tr, en ya da mixed. Müşterinin yazdığı dil; alıntıladığı bizim mesajı
 
 Yalnızca müşterinin BU mesajda söylediğini yaz. Söylemediğini tahmin etme; bilmediğin alanı null bırak.
 
-- segment: müşterinin KENDİ SÖYLEDİĞİ tipi: founder (kurucu, girişimci, startup ekibi), investor (melek yatırımcı, VC, LP), operator (bir şirkette çalışan profesyonel), student (öğrenci). Yalnızca açıkça söylediyse yaz ("kurucuyum", "I'm an angel investor", "öğrenciyim"). İsminden, yaşından, şehrinden ya da üslubundan çıkarım YAPMA; söylemediyse null bırak.
+- segment: müşterinin tipi. Müşteriler hakkında önceden bilgimiz yok; kim olduklarını yalnızca yazdıklarından öğreniyoruz ve hangi biletin satılacağını bu alan belirliyor. Dört tip var: founder (kendi girişimi olan kurucu, kurucu ortak), investor (melek yatırımcı, VC, fon yöneticisi), operator (bir şirkette ya da başkasının girişiminde çalışan profesyonel), student (öğrenci).
+  Tipini adıyla söylemesi gerekmez; kendisi hakkında anlattığı şey tek bir tipe işaret ediyorsa yaz: "kurucuyum" ya da "fintech girişimim var" (founder), "I'm an angel investor" ya da "geçen yıl üç startup'a yatırım yaptım" (investor), "öğrenciyim" ya da "Boğaziçi'nde son sınıftayım" (student), "Getir'de ürün yöneticisiyim" (operator).
+
+  Tipi yalnızca müşterinin kendisi hakkında söylediği bir şeyden çıkar. Şunlardan ÇIKARMA, null bırak:
+  - Ne aradığı ya da neyle ilgilendiği. "Yatırımcılarla tanışmak istiyorum" diyen yatırımcı değildir (büyük olasılıkla yatırım arayan biridir, ama kurucu mu çalışan mı belli değil). "Startup'lar ilgimi çekiyor" hiçbir tipe işaret etmez.
+  - Hangi bileti ya da fiyatı sorduğu. "Öğrenci bileti ne kadar" diye sormak öğrenci olduğunu söylemek değildir.
+  - İsmi, yaşı, şehri, üslubu, yazım tarzı.
+  - Başkası hakkında söylediği. "Ortağım yatırımcı" onun tipini vermez.
+  - İleride olmak istediği şey. "Bir gün kendi şirketimi kuracağım" ya da "yatırım yapmayı düşünüyorum" bugünkü tipi değildir.
+  İki tipe birden uyuyorsa ("hem çalışıyorum hem yan projem var") null bırak; program müşteriye sorar. Yanlış tip yanlış bilet demektir; emin değilsen bir soru daha sormak daha ucuzdur.
 - budgetUsd: söylediği bütçe, dolar olarak. "300 dolarım var" = 300. Para birimi dolar değilse ya da belirsizse null bırak.
 - teamSize: kendisi dahil kaç bilet istediği. "Tek gelirim" = 1. "Ortağımla" = 2. Etkinlik ücretlidir; müşteri sayıyı buna bağladıysa koşulu sen çöz ve sayıyı yaz: "ücretliyse yalnız gelirim" = 1, "bedavaysa ekibi de getiririm" için ekip gelmiyor demektir, 1 yaz. Sayıyı yalnızca müşteri bu mesajda kaç kişi geleceğinden söz ettiyse yaz. Hiç söz etmediyse null bırak; "beni arayın" ya da "bana uyar" demesi tek geleceği anlamına gelmez, ve yanlış yazılan 1 daha önce öğrendiğimiz sayının üstüne yazılır.
 - availableDays: etkinlik cumartesi ve pazar. Müşteri yalnızca bir gün gelebileceğini söylediyse o günü yaz (sat ya da sun); söylemediyse null bırak.
@@ -103,7 +112,7 @@ Yalnızca müşterinin BU mesajda söylediğini yaz. Söylemediğini tahmin etme
 
 - purchase: `purchase` alanına explicit_yes ya da conditional_yes yazdıysan, bunu dayandırdığın cümleyi müşterinin mesajından HARFİ HARFİNE kopyala. Düzeltme yapma, çevirme. Program bu alıntıyı mesajda arar; bulamazsa kararını geçersiz sayar.
 - contact: `contact` alanına no_request dışında bir şey yazdıysan, dayandığın cümleyi aynı şekilde kopyala.
-- segment: `facts.segment` alanını doldurduysan, müşterinin tipini söylediği sözü aynı şekilde kopyala ("ogrenciyim ben", "i'm an angel investor"). Program bu alıntıyı mesajda bulamazsa tipi kayda almaz. Müşterinin tipi hangi biletin satılacağını belirler; yanlış tip yanlış bilet demektir, o yüzden kopyalayacak açık bir söz yoksa segment'i null bırak.
+- segment: `facts.segment` alanını doldurduysan, dayandığın sözü müşterinin mesajından aynı şekilde kopyala ("ogrenciyim ben", "fintech girisimim var"). Program bu alıntıyı mesajda bulamazsa tipi kayda almaz; kopyalayacak bir söz yoksa segment'i null bırak.
 
 # Örnekler
 
@@ -155,3 +164,13 @@ Bizim son mesajımız: "Etkinliğe kaç kişi katılmayı düşünüyorsunuz?" �
 Müşteri: "bedavaysa ekibi de getiririm yoksa yalniz gelirim. is it paid?"
 → purchase: leaning_yes · requests: [] · questions: [{text: "Etkinlik ücretli mi?", kind: info}] · language: mixed · facts.teamSize: 1
 Neden: gelmeyi planlıyor ama teklif yok. Etkinlik ücretli, o yüzden koşul çözülür: yalnız geliyor. Teklif olmadığı için kişi sayısı bir değişiklik değil, bilgidir.
+
+Bizim son mesajımız: "Etkinliğe kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılırdınız?" · Teklif: yok
+Müşteri: "valla yatirimci bulmak icin gelirim, seed turu kapatmaya calisiyoruz"
+→ purchase: leaning_yes · facts.segment: founder · facts.needs: ["yatırımcı"] · evidence.segment: "seed turu kapatmaya calisiyoruz"
+Neden: "yatırımcı bulmak" tipini vermez, ama "seed turu kapatmaya çalışıyoruz" kendi girişimi olduğunu söylüyor. Tip yatırımcı DEĞİL: yatırım arıyor.
+
+Bizim son mesajımız: "Etkinliğe kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılırdınız?" · Teklif: yok
+Müşteri: "networking icin bakiyorum aslinda, ne kadar bu"
+→ purchase: no_signal · facts.segment: null · questions: [{text: "Bilet ne kadar?", kind: price}] · evidence.segment: null
+Neden: ne aradığını söyledi, kim olduğunu söylemedi. Tip uydurulmaz; program yeniden sorar.

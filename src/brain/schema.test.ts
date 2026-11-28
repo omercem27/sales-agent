@@ -14,7 +14,7 @@ import type { Lead, Quote } from "../types.ts";
 import { NEUTRAL_UNDERSTANDING } from "./brain.ts";
 import { describeKnownFacts, LlmBrain } from "./llm-brain.ts";
 import { loadPolicy } from "./policy.ts";
-import { type RawUnderstanding, REQUESTS, sanitize, UnderstandingSchema } from "./schema.ts";
+import { type RawUnderstanding, REQUESTS, sanitize, segmentBasisOf, UnderstandingSchema } from "./schema.ts";
 import { z } from "zod";
 import { TEMPLATED_ACTIONS } from "./templates.ts";
 
@@ -170,10 +170,23 @@ describe("modelden geleni temizleme", () => {
     assert.deepEqual(sanitize(change, "x", quote).requests, ["change"]);
   });
 
-  test("müşterinin söylediği tip ve bütçe kayda girer; anlamsız bütçe atılır", () => {
+  test("tipin dayanağı kodla belirlenir: adı geçiyorsa söylemiştir, geçmiyorsa çıkarımdır", () => {
+    assert.equal(segmentBasisOf("founder", "kurucu olarak"), "stated");
+    assert.equal(segmentBasisOf("founder", "I'm a co-founder at Acme"), "stated");
+    assert.equal(segmentBasisOf("founder", "kendi lojistik startupimi buyutuyorum"), "inferred");
+    assert.equal(segmentBasisOf("founder", "ortagimla bir healthtech sirketi kurduk"), "inferred");
+    assert.equal(segmentBasisOf("investor", "melek yatırımcıyım"), "stated");
+    assert.equal(segmentBasisOf("investor", "I run a small fund"), "inferred");
+    assert.equal(segmentBasisOf("student", "ogrenciyim ben"), "stated");
+    assert.equal(segmentBasisOf("student", "TUM'da yuksek lisans yapiyorum"), "inferred");
+    assert.equal(segmentBasisOf("operator", "amazon'da çalışıyorum"), "stated");
+    assert.equal(segmentBasisOf("operator", "Getir'de ürün yöneticisiyim"), "inferred");
+  });
+
+    test("müşterinin söylediği tip ve bütçe kayda girer; anlamsız bütçe atılır", () => {
     const facts = (segment: RawUnderstanding["facts"]["segment"], budgetUsd: number | null, quote: string | null = "yatırımcıyım") =>
       sanitize(raw({ facts: { ...raw().facts, segment, budgetUsd }, evidence: { purchase: null, contact: null, segment: quote } }), "ben yatırımcıyım", undefined).facts;
-    assert.deepEqual(facts("investor", 650), { segment: "investor", budgetUsd: 650 });
+    assert.deepEqual(facts("investor", 650), { segment: "investor", segmentBasis: "stated", budgetUsd: 650 });
     // Tip, müşterinin kendi sözüne dayanmıyorsa kayda girmez: yanlış tip yanlış bilet demektir.
     assert.deepEqual(facts("student", 650, "öğrenciyim"), { budgetUsd: 650 });
     assert.deepEqual(facts("student", 650, null), { budgetUsd: 650 });
@@ -278,7 +291,7 @@ describe("anlama test seti ve puanlama", () => {
 
   test("her örnek şemadaki alanları ve değerleri kullanıyor", () => {
     const shape = UnderstandingSchema.partial().extend({
-      facts: UnderstandingSchema.shape.facts.partial().optional(),
+      facts: UnderstandingSchema.shape.facts.partial().extend({ segmentBasis: z.enum(["stated", "inferred"]).optional() }).optional(),
       requests: z.array(z.enum(REQUESTS)).optional(),
     });
     for (const c of cases) {

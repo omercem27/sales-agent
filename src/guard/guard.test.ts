@@ -334,6 +334,9 @@ describe("doğru bilet denetimi", () => {
     assert.equal(ok("1 adet Founder Pass: $231.20. Onaylıyor musunuz?", ctx), true);
     assert.equal(ok("Student Pass $89; onaylıyor musunuz?", ctx), false);
     assert.equal(ok("Founder Pass $231.20, isterseniz Student Pass de var.", ctx), false);
+    const asked = { ...ctx, related: ["Community Pass"] };
+    assert.equal(ok("Community Pass sunamıyorum; size Founder Pass sunabiliyorum: $231.20.", asked), true);
+    assert.equal(ok("Founder Pass $231.20, isterseniz Student Pass de var.", asked), false);
   });
 
   test("diğer mesajlarda müşterinin bileti anılmadan başka bilet önerilemez", () => {

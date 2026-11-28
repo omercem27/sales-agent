@@ -172,6 +172,24 @@ Simülasyon (`npm run simulate -- 143`): 1001 müşteri, 21 gün, 12 saniye, sı
 - Veritabanının kopyası her turdan sonra ekiple paylaşılır; dashboard ve değerlendirme bu kopyadan çalışabilir.
 - Aranızda kurabilen varsa küçük bir bulut sunucusu daha sağlam.
 
+## Tipi bilinmeyen müşteri: önce öğren, sonra doğru bileti sat
+
+Müşteri listesinde kimin kurucu, kimin öğrenci olduğu yazmıyor. Bilet ise tipe göre satılıyor ve yanlış
+kişiye yanlış bilet satmak puan kaybettiriyor. Bu yüzden akış "tipi öğren → doğru bileti teklif et" üzerine kurulu:
+
+| Adım | Ne olur | Nerede |
+|---|---|---|
+| 1. Jenerik ilk mesaj | Müşteri hakkında hiçbir şey bilinmiyorsa model çağrılmaz; hazır sürümlerden biri gider ve tipi sorar. Hangi sürümün cevap, sipariş ve "yazmayın" getirdiği ölçülür | `policy/playbook.yaml` (`first_touch_variants`), `src/brain/first-touch.ts` |
+| 2. Tipi cevaptan öğren | Model tipi yalnızca müşterinin KENDİSİ hakkında söylediğinden çıkarır ve o cümleyi alıntılar; alıntı mesajda yoksa tip kayda girmez. "Yatırımcı arıyorum" diyen yatırımcı sayılmaz | `prompts/extract.md`, `src/brain/schema.ts` |
+| 3. Söyledi mi, çıkarıldı mı | Cümlede tipin adı geçiyorsa "söyledi", geçmiyorsa "çıkarım". Bunu model değil kod belirler | `segmentBasisOf` |
+| 4. Tip hâlâ belli değilse | Müşterinin sorusu yanıtlanır ve tip AYNI mesajda sorulur; ayrı mesaj harcanmaz. En çok `limits.role_asks_per_lead` kere | `src/core/pipeline.ts` (`askRole`) |
+| 5. Teklif | Bileti kod seçer. Tip çıkarımsa teklif bunu söyler ("anlattıklarınızdan kurucu olduğunuzu anladım; yanlışsa söyleyin") | `makeOffer`, `think` |
+| 6. Müşteri tipini değiştirirse | Çıkarımı düzeltiyorsa kabul edilir. Açıkça söylediği tipi sonradan değiştiriyorsa (fiyatı görünce "aslında öğrenciyim"): onay gerektiren bilette karar organizatöre bırakılır, gerektirmeyende ilk söylediği geçerli kalır ve CRM'e not düşülür | `reconcileSegment`, `settleSegmentClaim` |
+| 7. Son kapılar | Mesajda müşterinin tipine uymayan bilet onun biletiymiş gibi geçemez; teklifteki bilet tipe uymuyorsa sipariş açılmaz | `src/guard/ticket.ts`, `src/guard/order.ts` |
+
+Bilinen sınırlar: ilk mesaj Türkçe gider (müşterinin dili ilk cevabından öğrenilir); bir müşteri yanında
+farklı tipte biri getirirse ikisine de aynı bilet teklif edilir (sunucu bir teklifte tek bilet türü alır).
+
 ## Kapsama: bütün durumlar nasıl karşılanıyor
 
 Senaryoları tek tek saymak hiçbir zaman tamamlanmaz. Kapsama yapıyla sağlanır.

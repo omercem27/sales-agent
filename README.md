@@ -28,6 +28,10 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 
 `policy/rules.yaml` ya da `policy/tests.yaml` dosyasını her değiştirdiğinde `npm test` çalıştır.
 
+Müşteri listesinde kimin ne olduğu yazmıyor; agent tipi cevaplardan öğrenir (MIMARI.md: "Tipi bilinmeyen müşteri").
+Bunu denemek için: `npm run chat -- whatsapp unknown`. İlk mesajın hazır sürümleri `policy/playbook.yaml` içinde
+`first_touch_variants` altında; sürüm eklemek ya da kapatmak için yalnızca o listeyi düzenle.
+
 ## Durum
 
 | Parça | Durum |

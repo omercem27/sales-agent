@@ -60,6 +60,27 @@ Bu sayıların sınırları:
 - **Gemini bu yeni şema ve promptla ölçülmedi.** Yukarıdaki Gemini satırları eski sürüme aittir.
 - T003 ve T015'in bağlam verisi düzeltildi (bizim son mesajımız teklifle ve alıntıyla tutarlı hâle getirildi); bunlar model hatası değil, test verisi hatasıydı.
 
+## Tipi cevaptan çıkarma (28 Kas, akşam)
+
+Yeni bilgi: müşteri kaydında tip yok; tek kaynak müşterinin yazdıkları. Ana sete 8, kontrol setine 4 örnek eklendi.
+
+| Durum | Ana set (3 tur) | Kontrol seti (3 tur) |
+|---|---|---|
+| Tip ve dayanağı (söyledi / çıkarıldı) modelden | tur toplamları kaydedilmedi; dayanak alanı T018 ve T022'de 3/3, T020'de 2/3 turda yanlış | 36, 36, 36 / 40 |
+| Dayanak koda taşındı, "niyet tip değildir" kuralı eklendi (c52537e0) | 78, 77, 77 / 80 | 39, 38, 39 / 40 |
+
+- Tipin kendisi ana sette her turda doğru çıktı; tuzak örnekler dahil ("yatırımcılarla tanışmak istiyorum" yatırımcı sayılmadı, "öğrenci bileti ne kadar" öğrenci sayılmadı, iki tipe uyan müşteri için tahmin yapılmadı).
+- Haiku "söyledi mi, çıkarıldı mı" ayrımını tutarsız yapıyordu (3 örnekte 3/3 yanlış). Ayrım artık kodda: cümlede tipin adı geçiyorsa "söyledi".
+- Kontrol setinde bulunan gerçek hata: "ileride yatırım yapmayı düşünüyorum" yatırımcı sayıldı. Benzeri ana sete eklendi (T024) ve kural orada yazıldı; kontrol setindeki örnek sonra geçti.
+
+Uçtan uca, tipi bilinmeyen müşteriyle (`npm run chat -- <kanal> unknown --say=...`):
+
+| Senaryo | Sonuç |
+|---|---|
+| "Kendi fintech startupım var, yatırımcı arıyoruz" | Tip çıkarıldı (kurucu), teklif çıkarımı söyledi, 4 mesajda sipariş |
+| "Kurucuyum" → fiyatı görünce "aslında çalışanım, Community Pass olsun" | Community Pass verilmedi, CRM'e not düşüldü; müşteri Founder Pass'i onayladı |
+| İngilizce: "I want to meet investors, what does it cost" → "I work at a bank" | İlk cevapta yatırımcı sayılmadı; fiyat listesiyle birlikte tip soruldu; Community Pass ile sipariş |
+
 ## Mesaj yazma ve uçtan uca akış (Haiku 5.5)
 
 `npm run chat -- <kanal> <tip> --say="..."` ile üç hazır konuşma, taklit sunucuya karşı:

@@ -136,6 +136,9 @@ dimensions:
 # SINIRLAR — motor her kuraldan sonra uygular; kurallar bunları aşamaz
 # ---------------------------------------------------------------------------
 limits:
+  # Müşterinin tipini (kurucu, yatırımcı, profesyonel, öğrenci) en çok kaç kere sorarız. Tip bilinmeden
+  # bilet önerilemez; ama her mesajda sormak da müşteriyi kaçırır. İlk mesajdaki soru bu sayıya dahildir.
+  role_asks_per_lead: 3
   # --- Mesaj hakları: ORGANİZATÖR API'SİNE BAĞLI, TAHMİNDİR ---
   # Doküman gelince yalnızca bu dört satır değişir; kod ve kurallar değişmez.
   # Şimdilik en sıkı varsayım: müşteri başına günde bir mesaj, toplam 21 mesaj.

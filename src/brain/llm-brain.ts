@@ -43,7 +43,11 @@ function describeLead(lead: Lead): string {
   const lines = [
     lead.name ? `Adı: ${lead.name}` : "",
     lead.city || lead.country ? `Yaşadığı yer: ${[lead.city, lead.country].filter(Boolean).join(", ")}` : "",
-    `Tipi: ${segment ? SEGMENT_NAMES[segment] : "bilinmiyor"}`,
+    `Tipi: ${
+      segment
+        ? SEGMENT_NAMES[segment] + (!lead.segment && lead.facts.segmentBasis === "inferred" ? " (kendi söylemedi; anlattıklarından çıkarıldı)" : "")
+        : "bilinmiyor"
+    }`,
     `İstediği bilet adedi: ${lead.facts.teamSize ?? "söylemedi (1 sayılır)"}`,
     lead.facts.budgetUsd ?? lead.budgetUsd ? `Bütçesi: ${formatUsd((lead.facts.budgetUsd ?? lead.budgetUsd)!)}` : "",
     lead.facts.needs?.length ? `Aradığı: ${lead.facts.needs.join(", ")}` : "",
@@ -161,6 +165,12 @@ export class LlmBrain implements Brain {
         block("durum", input.situation.length ? input.situation.map((s) => `- ${s}`).join("\n") : "(yok)"),
         block("musteri_hakkinda_bildiklerimiz", describeLead(input.lead)),
         block("yanitlanacak_sorular", input.mustAnswer.length ? input.mustAnswer.map((q) => `- ${q}`).join("\n") : "(yok)"),
+        input.askRole
+          ? block(
+              "tip_sorusu",
+              "Müşterinin tipini bilmiyoruz ve onsuz bilet öneremeyiz. Mesajı TEK bir soruyla bitir: etkinliğe kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılacağını sor. Mesajda başka soru olmasın.",
+            )
+          : "",
         block("konusma", history || "(henüz konuşma yok)"),
         // Dil en sonda: çıktıya en yakın talimat en güvenilir uyulan talimattır.
         block("dil", LANGUAGE_NOTE[input.language]),

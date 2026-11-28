@@ -93,33 +93,42 @@ describe("bütçe", () => {
   });
 });
 
-describe("doğru kişiye doğru bilet: kayıt ile müşterinin sözü çelişirse", () => {
+describe("doğru kişiye doğru bilet: elimizdeki tip ile müşterinin yeni sözü çelişirse", () => {
   const tiers = [
     { id: "pass_founder", name: "Founder Pass", segment: "founder", priceUsd: 289, requiresApproval: false, available: 10 },
     { id: "pass_student", name: "Student Pass", segment: "student", priceUsd: 89, requiresApproval: true, available: 10 },
     { id: "pass_community", name: "Community Pass", segment: "operator", priceUsd: 169, requiresApproval: false, available: 10 },
   ] as Parameters<typeof reconcileSegment>[1];
+  const status = (input: Parameters<typeof reconcileSegment>[0], mode?: Parameters<typeof reconcileSegment>[2]) => {
+    const v = reconcileSegment(input, tiers, mode);
+    return v.accepted ? "accepted" : v.status;
+  };
 
-  test("çelişki yoksa ya da kayıtta tip yoksa müşterinin sözü geçerli", () => {
-    assert.deepEqual(reconcileSegment({ crm: "founder", said: "founder" }, tiers), { accepted: true });
-    assert.deepEqual(reconcileSegment({ said: "student" }, tiers), { accepted: true });
-    assert.deepEqual(reconcileSegment({ crm: "founder" }, tiers), { accepted: true });
+  test("kayıt yoksa (1000 kişilik listede tip gelmez) müşterinin sözü de çıkarım da kullanılır", () => {
+    assert.equal(status({ said: "student", saidBasis: "stated" }), "accepted");
+    assert.equal(status({ said: "founder", saidBasis: "inferred" }), "accepted");
+    assert.equal(status({ record: "founder", recordBasis: "stated", said: "founder" }), "accepted");
   });
 
-  test("kurucu 'öğrenciyim' derse Student Pass ancak organizatör onaylarsa satılır", () => {
-    const status = (eligibility?: Record<string, string>) => {
-      const v = reconcileSegment({ crm: "founder", said: "student", eligibility }, tiers);
-      return v.accepted ? "accepted" : v.status;
-    };
+  test("çıkarım düzeltilebilir: açık söz çıkarımı ezer, çıkarım açık sözü ezemez", () => {
+    assert.equal(status({ record: "founder", recordBasis: "inferred", said: "investor", saidBasis: "stated" }), "accepted");
+    assert.equal(status({ record: "founder", recordBasis: "inferred", said: "operator", saidBasis: "inferred" }), "accepted");
+    assert.equal(status({ record: "founder", recordBasis: "stated", said: "operator", saidBasis: "inferred" }), "weak");
+    assert.equal(status({ record: "founder", recordBasis: "crm", said: "student", saidBasis: "inferred" }), "weak");
+  });
+
+  test("'kurucuyum' diyen sonradan 'öğrenciyim' derse Student Pass ancak organizatör onaylarsa satılır", () => {
+    const claim = (eligibility?: Record<string, string>) =>
+      status({ record: "founder", recordBasis: "stated", said: "student", saidBasis: "stated", eligibility });
     assert.deepEqual(
-      [status(), status({ pass_student: "requested" }), status({ pass_student: "rejected" }), status({ pass_student: "approved" })],
+      [claim(), claim({ pass_student: "requested" }), claim({ pass_student: "rejected" }), claim({ pass_student: "approved" })],
       ["needs_approval", "pending", "rejected", "accepted"],
     );
   });
 
   test("onay gerektirmeyen daha ucuz bilete söz üzerine geçilmez; ayar 'customer' ise geçilir", () => {
-    const v = reconcileSegment({ crm: "founder", said: "operator" }, tiers);
-    assert.equal(!v.accepted && v.status, "profile_decides");
-    assert.deepEqual(reconcileSegment({ crm: "founder", said: "operator" }, tiers, "customer"), { accepted: true });
+    const input = { record: "founder", recordBasis: "crm", said: "operator", saidBasis: "stated" } as const;
+    assert.equal(status(input), "profile_decides");
+    assert.equal(status(input, "customer"), "accepted");
   });
 });

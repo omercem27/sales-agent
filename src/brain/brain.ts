@@ -26,6 +26,8 @@ export type ComposeInput = {
   situation: string[];
   /** Mesajda mutlaka yanıtlanacak müşteri soruları. */
   mustAnswer: string[];
+  /** Müşterinin tipi bilinmiyor: mesaj, hangi rolde katılacağı sorusuyla biter (cevapla birlikte sorulur, ayrı bir mesaj harcanmaz). */
+  askRole?: boolean;
   /** Son konuşma, eskiden yeniye. */
   history: { from: "us" | "customer"; text: string }[];
   /** Önceki taslak denetimden geçemediyse nedeni; model buna göre yeniden yazar. */
@@ -41,15 +43,10 @@ export interface Brain {
 
 /** Yazma girdisinin güvenli şablonu. */
 export function templateFor(input: ComposeInput): string {
-  return safeTemplate({
-    action: input.action,
-    language: input.language,
-    channel: input.channel,
-    name: input.lead.name,
-    quote: input.quote,
-    orderState: input.orderState,
-    situation: input.situation,
-  });
+  const base = { language: input.language, channel: input.channel, name: input.lead.name };
+  const text = safeTemplate({ ...base, action: input.action, quote: input.quote, orderState: input.orderState, situation: input.situation });
+  // Tip sorusu, şablona düşülse de kaybolmaz.
+  return input.askRole && input.action !== "ask_discovery" ? `${text} ${safeTemplate({ ...base, action: "ask_discovery" })}` : text;
 }
 
 /** Hiçbir sinyal taşımayan, anlaşılır bir mesajın anlamı. */

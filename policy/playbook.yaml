@@ -56,6 +56,22 @@ segments:
 # Üç deneme turunda ilk mesaja yazılan on cevabın beşi, mesajın zaten vermesi gereken bilgiyi sordu
 # ("kim düzenliyor", "neden yazmıştınız", "detayları verebilir misiniz", "ücretsiz mi",
 # "mailimi nereden buldunuz"). Günde bir mesaj ve toplam 21 hak varken bu pahalı.
+# Jenerik ilk mesaj sürümleri: müşteri hakkında hiçbir şey bilmediğimizde (tip, girişim, çekince yok)
+# model çağrılmaz, bu sürümlerden biri gönderilir. Müşteriye hangi sürümün düşeceği kimliğinden türetilir.
+# Sürüm eklemek, değiştirmek ya da kapatmak (silmek) için yalnızca bu listeyi düzenle.
+# Yer tutucular: {name} (varsa " Ad"), {min_price}, {max_price} (sunucunun kataloğundan).
+# Kurallar: tarih ve şehir geçsin; tek soru olsun; garanti, aciliyet ve "ilgilenmiyorsanız yazın" olmasın.
+first_touch_variants:
+  - id: role_question          # kısa; doğrudan bilet için gereken tek bilgiyi sorar
+    tr: "Merhaba{name}, Girişimciler Global Connect 2027 ekibinden yazıyorum. 15-16 Mayıs 2027'de İstanbul'da, yurt dışındaki Türk kurucuları, yatırımcıları ve profesyonelleri buluşturan iki günlük bir etkinlik düzenliyoruz. Size doğru bilgiyi verebilmem için: etkinliğe kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılırdınız?"
+    en: "Hello{name}, I'm writing from the Girişimciler Global Connect 2027 team. On 15-16 May 2027 we're hosting a two-day event in Istanbul that brings together Turkish founders, investors and professionals living abroad. So I can share the right details: would you attend as a founder, an investor, a professional or a student?"
+  - id: price_range            # ücretli olduğunu ve aralığı baştan söyler; "ücretli mi" sorusuna mesaj harcatmaz
+    tr: "Merhaba{name}, Girişimciler Global Connect 2027 ekibinden yazıyorum. 15-16 Mayıs 2027'de İstanbul'da, yurt dışındaki Türk kurucuları, yatırımcıları ve profesyonelleri buluşturuyoruz. Etkinlik biletli; bilet türü katılımcı tipine göre değişiyor ve liste fiyatları {min_price} ile {max_price} arasında. Size uygun olanı söyleyebilmem için: kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılırdınız?"
+    en: "Hello{name}, I'm writing from the Girişimciler Global Connect 2027 team. On 15-16 May 2027 we're bringing together Turkish founders, investors and professionals living abroad, in Istanbul. The event is ticketed; the ticket depends on the type of attendee and list prices range from {min_price} to {max_price}. So I can tell you which one fits: would you attend as a founder, an investor, a professional or a student?"
+  - id: open_question          # daha yumuşak; tipi doğrudan sormaz, kendinden söz ettirir
+    tr: "Merhaba{name}, Girişimciler Global Connect 2027 ekibinden yazıyorum. 15-16 Mayıs 2027'de İstanbul'da, yurt dışındaki Türk kurucuları, yatırımcıları ve profesyonelleri buluşturan iki günlük bir etkinlik düzenliyoruz. Size uygun olup olmadığını anlayabilmem için kısaca sorayım: şu sıralar ne üzerinde çalışıyorsunuz?"
+    en: "Hello{name}, I'm writing from the Girişimciler Global Connect 2027 team. On 15-16 May 2027 we're hosting a two-day event in Istanbul that brings together Turkish founders, investors and professionals living abroad. To see whether it's a fit for you, may I ask: what are you working on these days?"
+
 first_touch:
   status: YAZILACAK
   must_include:

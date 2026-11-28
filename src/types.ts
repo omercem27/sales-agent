@@ -28,8 +28,16 @@ export type Facts = {
   budget?: string;
   /** Müşterinin söylediği bütçe (USD). */
   budgetUsd?: number;
-  /** Müşterinin kendi söylediği tipi; CRM'deki segmentin önüne geçer. Çıkarımla doldurulmaz. */
+  /**
+   * Müşterinin tipi, kendi sözlerinden. Müşteri kaydında tip gelmeyebilir (1000 kişilik listede kimin ne
+   * olduğunu bilmiyoruz); o zaman tek kaynak budur. Her zaman müşterinin bir cümlesine dayanır.
+   */
   segment?: Segment;
+  /**
+   * stated: tipini adıyla söyledi ("kurucuyum"). inferred: adını söylemedi ama kendisi hakkında anlattığı
+   * tek bir tipe işaret ediyor ("fintech girişimim var"). Çıkarım düzeltilebilir; söz düzeltilemez (bkz. reconcileSegment).
+   */
+  segmentBasis?: "stated" | "inferred";
   /** Etkinlik iki gün (cumartesi-pazar); bilet seçiminde kullanılmaz, yalnızca bilgi olarak tutulur. */
   availableDays?: Day[];
   /** Kaç bilet istediği; bilinmiyorsa 1. */
@@ -77,6 +85,8 @@ export type Lead = {
    * SEÇİLMEZ; organizatör onaylarsa `facts.segment` olur. Bkz. catalog.ts `reconcileSegment`.
    */
   claimedSegment?: Segment;
+  /** Müşteriye tipini kaç kere sorduk. Sınır: rules.yaml limits.role_asks_per_lead. */
+  roleAsks?: number;
   /** Müşterinin son anlaşılır mesajında yazdığı dil. Bizim başlattığımız mesajlar (takip, teklif, onay sonucu) bu dilde yazılır. */
   language?: "tr" | "en" | "mixed";
   cadence: "normal" | "halved";

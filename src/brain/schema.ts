@@ -49,6 +49,28 @@ export const UnderstandingSchema = z.object({
 
 export type RawUnderstanding = z.infer<typeof UnderstandingSchema>;
 
+/** Tipin adı; müşteri bunlardan birini kullandıysa tipini "söylemiş" sayılır. Aksan düşürülerek aranır. */
+const TYPE_WORDS: Record<"founder" | "investor" | "operator" | "student", RegExp> = {
+  founder: /\b(kurucu|ku?rucusu|founder|co-?founder|girisimci|entrepreneur)/,
+  investor: /\b(yatirimci|investor|angel|vc)\b|\b(yatirimci|investor)/,
+  operator: /\b(profesyonel|professional|calisan|calisiyorum|employee|work(ing)? (at|for))/,
+  student: /\b(ogrenci|student)/,
+};
+
+const fold = (text: string) =>
+  text
+    .toLocaleLowerCase("tr")
+    .replace(/[çğıöşü]/g, (c) => ({ ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u" })[c] ?? c);
+
+/**
+ * Tipin dayanağı kodla belirlenir: müşterinin cümlesinde tipin adı geçiyorsa "stated" ("kurucuyum",
+ * "i'm an investor"), geçmiyorsa "inferred" ("fintech girişimim var"). Bu ayrım modele bırakılınca
+ * tutarsız çıkıyordu; kelimeye bakmak her seferinde aynı sonucu verir.
+ */
+export function segmentBasisOf(segment: keyof typeof TYPE_WORDS, evidence: string): "stated" | "inferred" {
+  return TYPE_WORDS[segment].test(fold(evidence)) ? "stated" : "inferred";
+}
+
 export const ComposeSchema = z.object({
   /** Müşteriye gidecek metnin tamamı; başka hiçbir şey. */
   text: z.string(),
@@ -112,7 +134,7 @@ export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | und
     tone: raw.tone,
     language: raw.language,
     facts: {
-      ...(segment ? { segment } : {}),
+      ...(segment ? { segment, segmentBasis: segmentBasisOf(segment, segmentEvidence ?? "") } : {}),
       ...(raw.facts.budgetUsd !== null && Number.isFinite(raw.facts.budgetUsd) && raw.facts.budgetUsd > 0
         ? { budgetUsd: raw.facts.budgetUsd }
         : {}),

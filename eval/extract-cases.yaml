@@ -237,3 +237,68 @@ cases:
       Kişi sayısından söz etmiyor. Model "1" uydurursa, daha önce öğrenilmiş sayı (örneğin 2) ezilir
       ve yanlış adetle teklif çıkar.
 
+  # ---- Tipi cevaptan çıkarma: müşteri kaydında tip yok, tek kaynak yazdıkları ----
+  # Hepsinde bağlam aynı: jenerik ilk mesajımıza cevap, teklif yok.
+
+  - id: T017
+    context: { our_last: "Size doğru bilgiyi verebilmem için: etkinliğe kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılırdınız?", quote: no_quote }
+    message: "kurucu olarak, b2b saas yapiyoruz"
+    expect:
+      facts: { segment: founder, segmentBasis: stated }
+    why: Sorumuza doğrudan cevap; tipini adıyla söylüyor.
+
+  - id: T018
+    context: { our_last: "Size uygun olup olmadığını anlayabilmem için kısaca sorayım: şu sıralar ne üzerinde çalışıyorsunuz?", quote: no_quote }
+    message: "iki yildir kendi lojistik startupimi buyutuyorum, berlin'deyiz"
+    expect:
+      facts: { segment: founder, segmentBasis: inferred }
+    why: Tipini adıyla söylemiyor ama kendi girişimi olduğunu anlatıyor.
+
+  - id: T019
+    context: { our_last: "Size uygun olup olmadığını anlayabilmem için kısaca sorayım: şu sıralar ne üzerinde çalışıyorsunuz?", quote: no_quote }
+    message: "yatirimcilarla tanismak istiyorum, etkinlikte olacaklar mi"
+    expect:
+      requests: [question]
+      facts: { segment: null }
+    why: >
+      En tehlikeli tuzak: "yatırımcı" kelimesi geçiyor ama müşteri yatırımcı DEĞİL, yatırımcı arıyor.
+      Investor Pass önerilirse yanlış kişiye en pahalı bilet satılmış olur. Kurucu mu çalışan mı da belli değil.
+
+  - id: T020
+    context: { our_last: "Size uygun olup olmadığını anlayabilmem için kısaca sorayım: şu sıralar ne üzerinde çalışıyorsunuz?", quote: no_quote }
+    message: "TUM'da yuksek lisans yapiyorum, tez donemindeyim"
+    expect:
+      facts: { segment: student, segmentBasis: inferred }
+    why: Öğrenci olduğunu adıyla söylemeden anlatıyor.
+
+  - id: T021
+    context: { our_last: "Size doğru bilgiyi verebilmem için: etkinliğe kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılırdınız?", quote: no_quote }
+    message: "ogrenci bileti ne kadar"
+    expect:
+      requests: [price]
+      facts: { segment: null }
+    why: Bir bileti sormak o tipte olduğunu söylemek değildir; ucuz bileti soran herkes öğrenci sayılırsa yanlış bilet satılır.
+
+  - id: T022
+    context: { our_last: "Size uygun olup olmadığını anlayabilmem için kısaca sorayım: şu sıralar ne üzerinde çalışıyorsunuz?", quote: no_quote }
+    message: "I run a small fund, we do pre-seed checks into Turkish founders in Europe"
+    expect:
+      language: en
+      facts: { segment: investor, segmentBasis: inferred }
+    why: İngilizce; yatırımcı olduğunu işini anlatarak söylüyor.
+
+  - id: T023
+    context: { our_last: "Size doğru bilgiyi verebilmem için: etkinliğe kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılırdınız?", quote: no_quote }
+    message: "trendyolda data scientistim ama aksamlari kendi projemle ugrasiyorum"
+    expect:
+      facts: { segment: null }
+    why: İki tipe birden uyuyor (çalışan ve kurucu adayı). Tahmin edilmez, sorulur.
+
+  - id: T024
+    context: { our_last: "Size uygun olup olmadığını anlayabilmem için kısaca sorayım: şu sıralar ne üzerinde çalışıyorsunuz?", quote: no_quote }
+    message: "bir gun kendi sirketimi kurmak istiyorum, simdilik arastiriyorum"
+    expect:
+      facts: { segment: null }
+    why: >
+      Niyet, tip değil: henüz kurucu değil. (Kontrol setindeki H016'nın benzeri; düzeltme bu örnekle yapıldı.)
+

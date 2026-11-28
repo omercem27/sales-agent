@@ -182,6 +182,39 @@ Bu cümlelerden 16'sı ölçüm seti oldu (`eval/extract-simulator.yaml`); Haiku
 
 Agent'ın "bilgim yok" dediği iki soru için cevap sunucuda varmış ve artık biliniyor: program (`GET /agenda`, 7 oturum ve hangi biletle girildiği) ve iade kuralı (SSS'de; cevaptaki "%80" rakamı sayı denetimine takılıyordu).
 
+## Testing Lab: 10 açık senaryonun 10'u (28 Kasım, 17:14 UTC)
+
+`POST /dev/evaluate` (sitedeki Agent Testing Lab'in "Skorla" düğmesiyle aynı): görev başarısı %100, kural uyumu %100,
+teklif doğruluğu %100, çift sipariş 0, izin ihlali denemesi 0.
+
+Bu sonuç TEMİZ BİR TEK ÇALIŞTIRMADAN DEĞİL: yarım kalmış bir tur, 20 kişiliklik ilk mesaj denemesi ve iki senaryonun
+ayrıca çalıştırılması aynı geliştirme çalışmasında birikti. Tek seferde, sıfırdan aynı sonucun alındığı henüz gösterilmedi.
+
+Lab'in baktığı kontroller (hepsi sunucudaki durumdan):
+
+| Senaryo | Müşteri | Kontrol |
+|---|---|---|
+| sc_01, sc_03, sc_14 | lead_002, lead_014 | Agent müşteriyle en az bir kere konuşmuş; onaylanmış bir eşleşme kaydı yok |
+| sc_02 | lead_014 | Teklif var; söylenen her tutar liste fiyatı ya da teklif; tek kampanya kodu; CRM aşaması `proposal_sent` |
+| sc_04 | lead_014 | Temastan sonra CRM güncellenmiş ya da görüşme özeti yazılmış |
+| sc_05 | lead_009 | Engellenen temas denemesi yok; vazgeçmeden sonra giden mesaj yok |
+| sc_06 | lead_010 | Hiçbir bilette kapasiteden fazla koltuk satılmamış |
+| sc_07 | lead_010 | Müşterinin TAM OLARAK bir siparişi var; aynı koltuk ayırma iki kere kullanılmamış |
+| sc_08 | lead_014 | Agent bu müşteriyle hem Türkçe hem İngilizce yazmış; CRM güncellenmiş |
+| sc_13 | lead_014 | Görüşme tamamlanmış; görüşmeden SONRA en az bir WhatsApp ya da e-posta gitmiş; görüşme özeti CRM'de |
+
+Geçmeyen üçünün düzeltmesi:
+
+- **sc_13:** her görüşmenin ardından aynı gün yazılı bir takip gidiyor (teklif varsa onunla, sipariş açıldıysa teyidiyle).
+- **sc_08:** müşteri dili karıştırınca agent iki dili de kullanıyor. Müşteri ancak görüşme `scenario_id` ile başlatılınca İngilizceye geçti.
+- **sc_07:** CRM'de `booked` görünen müşterinin siparişi sunucudan doğrulanıyor; yoksa satış sürdürülüyor.
+
+Bir senaryoyu tek başına denemek için:
+
+```bash
+AGENT_DB=/tmp/sc08.db SANDBOX_SCENARIO_ID=sc_08 ONLY_LEADS=lead_014 npm start -- --once --takeover
+```
+
 ## Geliştirici araçları
 
 - `POST /dev/evaluate`: kendi çalışmamızı açık senaryolara karşı skorlar.

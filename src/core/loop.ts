@@ -29,6 +29,8 @@ export type DaySummary = {
 };
 
 export type LoopOptions = {
+  /** Yalnızca bu müşteriler işlenir (senaryo denemesi için); verilmezse hepsi. */
+  onlyLeads?: string[];
   /** Bu dosya varsa hiçbir temas kurulmaz (elle durdurma düğmesi). */
   stopFile?: string;
 };
@@ -112,7 +114,8 @@ export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<Day
 
   // 4. Yeni gün kararları: bugün henüz dokunulmamış müşteriler. Görüşmeler burada, anında yapılır.
   if (stopped()) summary.halted ??= "elle durduruldu";
-  const untouched = firstTouchBudget(deps, today, store.leadIds().filter((id) => !store.touchedToday(id, today)));
+  const inScope = (id: string) => !options.onlyLeads || options.onlyLeads.includes(id);
+  const untouched = firstTouchBudget(deps, today, store.leadIds().filter((id) => inScope(id) && !store.touchedToday(id, today)));
   await pool(untouched, limit, halted, (id) =>
     isolated(id, async () => {
       const result = await handleDayTick(deps, id, today);

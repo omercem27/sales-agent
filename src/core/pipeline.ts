@@ -265,10 +265,15 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
   const decision = t.force ? undefined : decide(policy, buildState(lead, ctx, u));
   // Zorunlu kararda da (uygunluk sonucu gibi) müşterinin sorusu cevapsız kalmaz.
   const obligated = decision ? withObligations(policy, decision, u) : { action: t.force!.action, mustAnswer: u?.questions ?? [] };
+  // Siparişi olan müşteriye yeniden teklif verilmez, pazarlık yapılmaz, tipi sorulmaz: sorusu varsa yanıtlanır.
+  // (Sipariş sonrası "fiyat neydi, indirim var mı" diyen müşteriye yeni teklif çıkarmak çift siparişe kapı aralar.)
+  if (decision && lead.orderId && [...OFFERS, "negotiate", "ask_confirmation", "ask_discovery"].includes(obligated.action)) {
+    obligated.action = (u?.questions ?? []).length > 0 ? "answer" : "wait";
+  }
   // Pazarlık: teklif önündeyken fiyata yönelik her itiraz, karşı teklif ("200 olsa alırım") ve gerçekte hiçbir
   // şeyi değiştirmeyen "başka bir şey yapamaz mısınız" isteği aynı yere çıkar. Tablo bunlarda susmayı ya da
   // teklifi baştan sunmayı seçebilir; ikisi de pazarlıkta yanlıştır. Son söz söylendiyse tablo geçerli kalır.
-  if (decision && u && quote && !lead.negotiationClosed) {
+  if (decision && u && quote && !lead.negotiationClosed && !lead.orderId) {
     // "Bir hafta sonra yazın" gibi süre isteyen müşteri (acknowledge) bunun dışındadır: ona süre verilir.
     const pricePush =
       primaryCondition(u) === "price" &&
@@ -979,6 +984,8 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
   lead = afterAction({ ...lead, callsMade: (lead.callsMade ?? 0) + 1 }, opening.action);
 
   let lastUnderstanding: Understanding | undefined;
+  /** Görüşmenin ardından yazılı kanaldan gidecek mesaj. */
+  let writtenFollowUp: Thought | undefined;
   /** Müşterinin bir sözünü anlar ve karşılığını hazırlar. Görüşme sürüyorsa cevap hemen söylenir. */
   const respond = async (customerText: string, key: string, mode: { inCall: boolean; opening?: boolean }): Promise<Thought> => {
     store.addCallTurn({ key, leadId: lead.id, day: today, from: "customer", text: customerText });
@@ -1033,32 +1040,9 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
     const key = `${callId}:c${turn + 1}`;
     if (reply.ended || lead.orderId) {
       // Görüşme kapandı ama müşteri son bir şey söyledi ("ayrıntıları e-postayla gönderin"). Bu söz kaybolmaz:
-      // görüşme dışı bir mesaj gibi işlenir; karşılığı yazılı kanaldan, günlük sınırlara uyarak gider.
-      let after = await respond(reply.customerText, key, { inCall: false });
-      // "Ayrıntıları WhatsApp'tan gönderin" bir kanal tercihi olduğu kadar bir istektir de: tablo yalnızca
-      // tercihi kaydedip susarsa müşterinin istediği yazı hiç gitmez. Görüşmenin yazılı özeti o kanaldan
-      // gönderilir (teklif varsa onunla birlikte); günlük sınırlar yine geçerlidir.
-      const u: Understanding | undefined = lastUnderstanding;
-      if (after.text === null && u?.contact === "switch_channel" && Object.values(lead.consent).some(Boolean)) {
-        const hasQuote = deps.store.activeQuote(lead.id) !== undefined;
-        after = await think(deps, lead, {
-          today,
-          event: "customer_message",
-          channel: "voice",
-          trigger: `${key}:summary`,
-          understanding: u,
-          customerText: reply.customerText,
-          ourMessages: store.ourRecentMessages(lead.id),
-          force: {
-            action: hasQuote ? "ask_confirmation" : "answer",
-            ruleId: "C001",
-            ruleName: "Görüşme sonrası istenen yazılı özet",
-            situation: ["Görüşmemizde konuştuklarımızın kısa özetini, istediğiniz gibi buradan gönderiyorum."],
-          },
-        });
-        lead = after.lead;
-      }
-      enqueue(deps, after, `${lead.id}:d${today}:${key}`);
+      // görüşme dışı bir mesaj gibi işlenir. Karşılığı varsa görüşmenin yazılı takibi odur.
+      const after = await respond(reply.customerText, key, { inCall: false });
+      if (after.text !== null) writtenFollowUp = after;
       break;
     }
     const thought = await respond(reply.customerText, key, { inCall: true });
@@ -1068,6 +1052,40 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
   }
 
   const closed = !Object.values(lead.consent).some(Boolean);
+
+  // Her görüşmenin ardından yazılı bir takip gider (açık senaryo sc_13: "voice sonrası WhatsApp takibi"):
+  // müşteri istediyse onun istediği, istemediyse konuşulanların kısa özeti. Görüşme ve yazılı takibi tek bir
+  // temastır; bu yüzden takip aynı gün gönderilir, günlük mesaj sınırını beklemez. Vazgeçen ya da
+  // ilgilenmediğini söyleyen müşteriye takip gönderilmez.
+  if (!closed && lead.stage !== "lost" && pickMessageChannel(lead)) {
+    if (!writtenFollowUp) {
+      const quote = store.activeQuote(lead.id);
+      const summary = lead.orderId
+        ? `Görüşmemizin özeti: siparişiniz kaydedildi${quote ? ` (${quote.quantity ?? 1} adet ${quote.tierName ?? quote.ticketType}, ${formatUsd(quote.amount)})` : ""}; ödeme alınmadı.`
+        : "Görüşmemizde konuştuklarımızın kısa özetini yazılı olarak da gönderiyorum.";
+      const thought = await think(deps, lead, {
+        today,
+        event: "customer_message",
+        channel: "voice",
+        trigger: `${callId}:follow_up`,
+        ourMessages: store.ourRecentMessages(lead.id),
+        force: {
+          // Yazılı takip içi boş bir "özet" olmamalı: sipariş açıldıysa teyidi, teklif önündeyse teklifin son
+          // hâli ve onay sorusu, teklif yoksa ama müşterinin tipi belliyse teklifin kendisi gider.
+          action: lead.orderId ? "answer" : quote ? "ask_confirmation" : segmentOf(lead) ? "quote_and_offer" : "answer",
+          ruleId: "C001",
+          ruleName: "Görüşme sonrası yazılı takip",
+          situation: [summary],
+        },
+      });
+      if (thought.text !== null) {
+        writtenFollowUp = thought;
+        lead = thought.lead;
+      }
+    }
+    if (writtenFollowUp) enqueue(deps, { ...writtenFollowUp, sendDay: today }, `${lead.id}:d${today}:${callId}:follow_up`);
+  }
+
   const disposition: CallDisposition = lead.orderId
     ? "completed"
     : closed || lead.stage === "lost"

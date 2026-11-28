@@ -32,6 +32,11 @@ export type RealApiOptions = {
   startedAt: Date;
   /** Bir "günün" gerçek süresi, milisaniye. Varsayılan bir saat. */
   dayMs?: number;
+  /**
+   * Açık bir senaryoyu denerken: görüşme bu senaryo kimliğiyle başlatılır ve yapay müşteri senaryoya göre
+   * davranır (örneğin sc_08'de Türkçe ile İngilizceyi karıştırır). Normal çalıştırmada verilmez.
+   */
+  scenarioId?: string;
 };
 
 const SEGMENTS: Segment[] = ["founder", "investor", "operator", "student"];
@@ -198,11 +203,13 @@ export class RealApi implements SalesApi {
   private readonly startedAt: Date;
   private readonly dayMs: number;
   private readonly threads = new Map<string, string>();
+  private readonly scenarioId?: string;
 
   constructor(client: SandboxClient, options: RealApiOptions) {
     this.client = client;
     this.startedAt = options.startedAt;
     this.dayMs = options.dayMs ?? 60 * 60 * 1000;
+    this.scenarioId = options.scenarioId;
   }
 
   /** Çalışmanın saati sunucudan okunur; okunamazsa kendi saatimiz kullanılır. */
@@ -358,7 +365,10 @@ export class RealApi implements SalesApi {
   }
 
   async startCall(input: { leadId: string; idempotencyKey: string }): Promise<CallStart> {
-    const result = await refusable(() => this.client.startSimulation({ lead_id: input.leadId }, idempotencyKey(input.idempotencyKey)));
+    const session = { lead_id: input.leadId, ...(this.scenarioId ? { scenario_id: this.scenarioId } : {}) };
+    // Senaryo denemesinde anahtar senaryoyu da içerir: aynı müşteriyle başka bir senaryonun görüşmesiyle karışmaz.
+    const key = idempotencyKey(this.scenarioId ? `${input.idempotencyKey}:${this.scenarioId}` : input.idempotencyKey);
+    const result = await refusable(() => this.client.startSimulation(session, key));
     return result.ok ? { ok: true, callId: result.value.simulation_id, customerText: result.value.next?.text } : result;
   }
 

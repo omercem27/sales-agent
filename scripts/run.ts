@@ -53,7 +53,10 @@ const startedAt = process.env.HACKATHON_STARTED_AT ?? store.getMeta("started_at"
 store.setMeta("started_at", startedAt);
 
 const client = new SandboxClient({ baseUrl: process.env.HACKATHON_API_URL!, apiKey: process.env.HACKATHON_API_KEY! });
-const api = new RealApi(client, { startedAt: new Date(startedAt) });
+// Senaryo denemesi: SANDBOX_SCENARIO_ID=sc_08 ONLY_LEADS=lead_014 npm start -- --once
+const scenarioId = process.env.SANDBOX_SCENARIO_ID || undefined;
+const onlyLeads = process.env.ONLY_LEADS ? process.env.ONLY_LEADS.split(",").map((s) => s.trim()).filter(Boolean) : undefined;
+const api = new RealApi(client, { startedAt: new Date(startedAt), scenarioId });
 
 // Aynı çalışmaya iki ayrı bilgisayardan yazılmaz. Agent'ın hafızası yerel dosyadadır; başka bir bilgisayarda
 // çalıştırılmış bir çalışmaya boş hafızayla başlamak, herkese ilk kez yazıyormuş gibi davranmak demektir:
@@ -108,7 +111,7 @@ console.log(`Agent başladı · model sağlayıcısı ${llm.provider} · prompt 
 for (;;) {
   const started = Date.now();
   try {
-    const summary = await runDay(deps, { stopFile });
+    const summary = await runDay(deps, { stopFile, onlyLeads });
     store.setMeta("day", String(summary.day));
     const remaining = client.rateLimit["x-ratelimit-remaining"];
     console.log(

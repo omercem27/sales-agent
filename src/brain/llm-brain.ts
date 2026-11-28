@@ -23,6 +23,12 @@ const load = (name: string) => readFileSync(join(PROMPT_DIR, name), "utf8").trim
 /** Etkinlik hakkında müşteriye söylenebilecek her şey. Kaynağı sandbox'ın bilgi bankasıdır. */
 export type EventKnowledge = {
   name: string;
+  /** Etkinliği düzenleyen ("kim düzenliyor" sorusunun cevabı). */
+  organizer?: string;
+  /** Etkinliğin sunucudaki kısa tanıtımı. */
+  description?: string;
+  /** Etkinliğin kimler için olduğu. */
+  audience?: string[];
   dates: string;
   city: string;
   venue: string;
@@ -81,7 +87,13 @@ function describeQuote(quote: Quote | undefined): string {
 /** Modelin etkinlik hakkında söyleyebileceği her şey. Burada olmayan bilgi müşteriye söylenmez. */
 export function describeKnownFacts(event: EventKnowledge, tiers: Tier[], campaigns: Campaign[]): string {
   const tierLines = tiers
-    .map((t) => `- ${t.name} (${SEGMENT_NAMES[t.segment]} için): liste fiyatı ${formatUsd(t.priceUsd)}${t.requiresApproval ? "; organizatör onayı gerektirir" : ""}`)
+    .map(
+      (t) =>
+        `- ${t.name} (${SEGMENT_NAMES[t.segment]} için): liste fiyatı ${formatUsd(t.priceUsd)}${t.requiresApproval ? "; organizatör onayı gerektirir" : ""}` +
+        (t.eligibilityNote ? `; koşul: ${t.eligibilityNote}` : "") +
+        (t.includes?.length ? `; dahil: ${t.includes.join(", ")}` : "") +
+        (t.excludes?.length ? `; dahil değil: ${t.excludes.join(", ")}` : ""),
+    )
     .join("\n");
   const campaignLines = campaigns
     .map((c) => {
@@ -95,6 +107,9 @@ export function describeKnownFacts(event: EventKnowledge, tiers: Tier[], campaig
 
   return [
     `${event.name}: ${event.dates}, ${event.city}. Mekân: ${event.venue}. Diller: ${event.languages.join(", ")}.`,
+    event.organizer ? `Düzenleyen: ${event.organizer}.` : "",
+    event.description ? `Tanıtım: ${event.description}` : "",
+    event.audience?.length ? `Kimler için: ${event.audience.join("; ")}.` : "",
     `Temalar: ${event.themes.join(", ")}.`,
     `Biletler (bilet, müşterinin tipine göre seçilir):\n${tierLines}`,
     `Kampanyalar (birleştirilemez; geçerli tutarı yalnızca sunucunun teklifi belirler):\n${campaignLines || "- yok"}`,
@@ -188,6 +203,12 @@ export class LlmBrain implements Brain {
                 "Bu mesajda müşterinin ne olduğunu SORMA ve seçenekleri (kurucu, yatırımcı, çalışan, öğrenci) sayma: bunu zaten sorduk, üst üste sormak ısrar olur. \"Hangisi olduğunuzu yazarsanız\" gibi dolaylı biçimde de isteme. Yalnızca yazdığına cevap ver ve mesajı orada bitir.",
               )
             : "",
+        input.callOpening
+          ? block(
+              "gorusme_acilisi",
+              "Bu, telefon görüşmesindeki İLK sözün: müşteri telefonu açtı ve bir şey söyledi ya da sordu. Önce tek kısa cümleyle kendini tanıt (adı varsa adıyla hitap et: \"Merhaba Burcu Hanım, Girişimciler Global Connect ekibinden arıyorum\"), sonra söylediğine karşılık ver ve sorusunu yanıtla. \"Yazıyorum\" deme; arıyorsun.",
+            )
+          : "",
         block("konusma", history || "(henüz konuşma yok)"),
         // Dil en sonda: çıktıya en yakın talimat en güvenilir uyulan talimattır.
         block("dil", LANGUAGE_NOTE[input.language]),

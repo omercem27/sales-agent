@@ -30,6 +30,8 @@ export type ComposeInput = {
   askRole?: boolean;
   /** Tipi bilmiyoruz ama bu mesajda SORULMAZ: az önce sorduk ya da yeterince sorduk. Üst üste sormak ısrardır. */
   avoidRole?: boolean;
+  /** Telefon görüşmesindeki ilk sözümüz. */
+  callOpening?: boolean;
   /** Son konuşma, eskiden yeniye. */
   history: { from: "us" | "customer"; text: string }[];
   /** Önceki taslak denetimden geçemediyse nedeni; model buna göre yeniden yazar. */

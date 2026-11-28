@@ -89,6 +89,8 @@ type Trigger = {
   inCall?: boolean;
   /** İlk temas sesli yapılabiliyorsa mesajı görüşme açılışı olarak yaz. */
   preferVoice?: boolean;
+  /** Görüşmedeki ilk sözümüz: kısa bir tanışma, ardından müşterinin açılış sorusunun cevabı. */
+  callOpening?: boolean;
   /** Müşteriye mutlaka söylenmesi gereken durum cümleleri (ör. istediği bilet türüne geçilemediği). */
   situation?: string[];
   /** Hangi biletin doğru olduğu müşteriye soruluyor: cevap gelene kadar teklif yenilenmez. */
@@ -155,7 +157,7 @@ export async function handleCustomerMessage(deps: Deps, event: InboundEvent, tod
 }
 
 /** Yeni gün: müşteri yazmadı, sıra bizde mi? Uygunsa ilk temas sesli görüşmeyle yapılır. */
-export async function handleDayTick(deps: Deps, leadId: string, today: number): Promise<{ consentViolation?: string }> {
+export async function handleDayTick(deps: Deps, leadId: string, today: number): Promise<{ consentViolation?: string; called?: boolean }> {
   const { store } = deps;
   const lead = store.getLead(leadId);
   const neverContacted = store.counters(leadId, today).sentTotal === 0;
@@ -387,6 +389,7 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
       history,
       askRole,
       avoidRole: unknownType && !asksRole,
+      callOpening: t.callOpening,
     };
     const generic = genericFirstTouch(deps, input);
     if (generic) {
@@ -877,6 +880,14 @@ async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): P
           detail: "Ödeme adımının, linkinin ya da bilgisinin sonradan iletileceğini söyleme: bunu bilmiyoruz. Yalnızca bildiğini söyle: sipariş kaydedildi, ödeme alınmadı.",
         };
       }
+      // Kesinleşmiş siparişe "onay bekliyor" denmez (tersi de: bekleyene "onaylandı" denmez, o prompt kuralı).
+      if (input.orderState === "confirmed" && /onay(?:lan\p{L}*)?\s*(?:bekl|sonra)|pending approval|once approved/iu.test(draft)) {
+        return {
+          ok: false,
+          rule: "order_state_as_is",
+          detail: "Sipariş kaydedildi ve kesin; organizatör onayı beklediğini ya da onaylandıktan sonra kesinleşeceğini söyleme. Yalnızca şunu söyle: sipariş kaydedildi, ödeme alınmadı.",
+        };
+      }
       if (offering) return { ok: true };
       // Tip sorusu bu mesajda sorulmayacaksa, model kendiliğinden sorduysa da tekrar sayılır.
       if (input.avoidRole && listsRoleOptions(draft)) {
@@ -926,7 +937,7 @@ async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): P
  * Karşılıklı görüşme: açılışı söyler, müşterinin her cümlesini aynı hattan geçirir ve cevabı anında söyler.
  * Kararın "bekle" çıktığı, siparişin açıldığı ya da tur sınırına gelindiği yerde görüşme kapatılır.
  */
-async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ consentViolation?: string }> {
+async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ consentViolation?: string; called?: boolean }> {
   const { api, store } = deps;
   let lead = opening.lead;
   const callKey = `${lead.id}:call:${today}`;
@@ -934,6 +945,18 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
   const start = await api.startCall({ leadId: lead.id, idempotencyKey: callKey });
   if (!start.ok) {
     const violation = CONSENT_CODES.includes(start.code);
+    // Görüşmenin neden açılamadığı kayda geçer: sessizce yazılı kanala düşmek sorunu gizler.
+    store.logDecision({
+      leadId: lead.id,
+      day: today,
+      trigger: callKey,
+      ruleId: "CALL",
+      ruleName: "Görüşme açılamadı",
+      action: "start_call",
+      final: "wait",
+      allowed: [],
+      note: `${start.code}: ${start.reason}`,
+    });
     // İzin yoksa ses kanalı kapatılır; başka bir nedenle açılamadıysa yarın yazılı kanaldan denenir.
     store.saveLead({ ...lead, consent: { ...lead.consent, voice: violation ? false : lead.consent.voice }, callsMade: 1, needsReview: violation });
     return violation ? { consentViolation: `${lead.id} / voice` } : {};
@@ -941,34 +964,92 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
 
   const { callId } = start;
   store.addCallTouch({ key: callKey, leadId: lead.id, day: today, action: opening.action, ruleId: opening.ruleId });
-  if (start.customerText) store.addCallTurn({ key: `${callId}:c0`, leadId: lead.id, day: today, from: "customer", text: start.customerText });
   lead = afterAction({ ...lead, callsMade: (lead.callsMade ?? 0) + 1 }, opening.action);
 
   let lastUnderstanding: Understanding | undefined;
-  let saying = opening;
-  for (let turn = 0; turn < MAX_CALL_TURNS; turn++) {
-    const reply = await api.say({ callId, text: saying.text!, idempotencyKey: `${callId}:t${turn}` });
-    store.addCallTurn({ key: `${callId}:t${turn}`, leadId: lead.id, day: today, from: "us", text: saying.text!, action: saying.action });
-    if (turn > 0) lead = afterAction(lead, saying.action);
-    if (!reply.ok || reply.ended || !reply.customerText || lead.orderId) break;
-
-    store.addCallTurn({ key: `${callId}:c${turn + 1}`, leadId: lead.id, day: today, from: "customer", text: reply.customerText });
+  /** Müşterinin bir sözünü anlar ve karşılığını hazırlar. Görüşme sürüyorsa cevap hemen söylenir. */
+  const respond = async (customerText: string, key: string, mode: { inCall: boolean; opening?: boolean }): Promise<Thought> => {
+    store.addCallTurn({ key, leadId: lead.id, day: today, from: "customer", text: customerText });
     const ourMessages = store.ourRecentMessages(lead.id);
-    lastUnderstanding = await understand(deps, lead, reply.customerText, ourMessages);
+    lastUnderstanding = await understand(deps, lead, customerText, ourMessages);
     const claim = await settleSegmentClaim(deps, lead, absorb(lead, lastUnderstanding), lastUnderstanding);
     const thought = await think(deps, claim.lead, {
       today,
       event: "customer_message",
       channel: "voice",
-      trigger: `${callId}:c${turn + 1}`,
+      trigger: key,
       understanding: claim.understanding ?? lastUnderstanding,
-      customerText: reply.customerText,
+      customerText,
       ourMessages,
-      inCall: true,
+      inCall: mode.inCall,
+      callOpening: mode.opening,
       situation: claim.situation,
       holdOffer: claim.holdOffer,
     });
     lead = thought.lead;
+    return thought;
+  };
+
+  // Telefonu açan müşteri ilk sözü söyler ("Evet, buyrun. Yatırımcı görüşmesi garanti mi?"), çoğu zaman bir
+  // soruyla. Önceden yazdığımız açılış cümlesi o soruyu görmeden yazılmıştır; söylersek sorusu cevapsız kalır.
+  // Bu yüzden ilk sözümüz de bir cevaptır: kısaca kendimizi tanıtır, sonra sorusunu yanıtlarız.
+  // Müşteri yalnızca "evet, buyrun" dediyse karşılık verilecek bir şey yoktur; hazırladığımız açılış söylenir.
+  let saying = opening;
+  if (start.customerText) {
+    const own = stripQuoted(start.customerText, []);
+    const glance = await understand(deps, lead, own, store.ourRecentMessages(lead.id));
+    const hasSomethingToAnswer =
+      glance.questions.length > 0 ||
+      glance.requests.length > 0 ||
+      glance.contact !== "no_request" ||
+      glance.purchase !== "no_signal" ||
+      glance.tone === "irritated";
+    if (hasSomethingToAnswer) {
+      const first = await respond(start.customerText, `${callId}:c0`, { inCall: true, opening: true });
+      if (first.text !== null) saying = first;
+    } else {
+      store.addCallTurn({ key: `${callId}:c0`, leadId: lead.id, day: today, from: "customer", text: start.customerText });
+    }
+  }
+
+  for (let turn = 0; turn < MAX_CALL_TURNS; turn++) {
+    const reply = await api.say({ callId, text: saying.text!, idempotencyKey: `${callId}:t${turn}` });
+    store.addCallTurn({ key: `${callId}:t${turn}`, leadId: lead.id, day: today, from: "us", text: saying.text!, action: saying.action });
+    if (saying !== opening) lead = afterAction(lead, saying.action);
+    if (!reply.ok || !reply.customerText) break;
+
+    const key = `${callId}:c${turn + 1}`;
+    if (reply.ended || lead.orderId) {
+      // Görüşme kapandı ama müşteri son bir şey söyledi ("ayrıntıları e-postayla gönderin"). Bu söz kaybolmaz:
+      // görüşme dışı bir mesaj gibi işlenir; karşılığı yazılı kanaldan, günlük sınırlara uyarak gider.
+      let after = await respond(reply.customerText, key, { inCall: false });
+      // "Ayrıntıları WhatsApp'tan gönderin" bir kanal tercihi olduğu kadar bir istektir de: tablo yalnızca
+      // tercihi kaydedip susarsa müşterinin istediği yazı hiç gitmez. Görüşmenin yazılı özeti o kanaldan
+      // gönderilir (teklif varsa onunla birlikte); günlük sınırlar yine geçerlidir.
+      const u: Understanding | undefined = lastUnderstanding;
+      if (after.text === null && u?.contact === "switch_channel" && Object.values(lead.consent).some(Boolean)) {
+        const hasQuote = deps.store.activeQuote(lead.id) !== undefined;
+        after = await think(deps, lead, {
+          today,
+          event: "customer_message",
+          channel: "voice",
+          trigger: `${key}:summary`,
+          understanding: u,
+          customerText: reply.customerText,
+          ourMessages: store.ourRecentMessages(lead.id),
+          force: {
+            action: hasQuote ? "ask_confirmation" : "answer",
+            ruleId: "C001",
+            ruleName: "Görüşme sonrası istenen yazılı özet",
+            situation: ["Görüşmemizde konuştuklarımızın kısa özetini, istediğiniz gibi buradan gönderiyorum."],
+          },
+        });
+        lead = after.lead;
+      }
+      enqueue(deps, after, `${lead.id}:d${today}:${key}`);
+      break;
+    }
+    const thought = await respond(reply.customerText, key, { inCall: true });
     // Söylenecek bir şey yoksa (bekle, kanal kapandı) görüşme uzatılmaz.
     if (thought.text === null) break;
     saying = thought;
@@ -1001,7 +1082,7 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
     idempotencyKey: `${callId}:summary`,
   });
   store.saveLead(await syncCrm(deps, lead, lastUnderstanding, callId));
-  return {};
+  return { called: true };
 }
 
 // ---------------------------------------------------------------------------

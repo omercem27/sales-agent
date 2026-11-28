@@ -63,6 +63,18 @@ async function refusable<T>(call: () => Promise<T>): Promise<{ ok: true; value: 
 
 const first = (object: Json, ...names: string[]): any => names.map((n) => object?.[n]).find((v) => v !== undefined && v !== null);
 
+const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+/** "2027-05-15", "2027-05-16" → "15-16 Mayıs 2027". */
+export function dateRange(start: unknown, end: unknown): string {
+  const parse = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10).split("-").map(Number) : undefined);
+  const a = parse(start);
+  const b = parse(end);
+  if (!a) return [start, end].filter(Boolean).join(" – ");
+  if (!b || (a[0] === b[0] && a[1] === b[1] && a[2] === b[2])) return `${a[2]} ${MONTHS[a[1] - 1]} ${a[0]}`;
+  if (a[0] === b[0] && a[1] === b[1]) return `${a[2]}-${b[2]} ${MONTHS[a[1] - 1]} ${a[0]}`;
+  return `${a[2]} ${MONTHS[a[1] - 1]} ${a[0]} – ${b[2]} ${MONTHS[b[1] - 1]} ${b[0]}`;
+}
+
 function toRegion(market: unknown): Lead["region"] {
   const m = String(market ?? "").toUpperCase();
   if (m.startsWith("US")) return "US";
@@ -120,6 +132,9 @@ export function toTier(tier: Json): Tier | undefined {
     priceUsd: Number(first(tier, "price_usd", "base_price_usd", "price")),
     requiresApproval: Boolean(first(tier, "requires_approval", "approval_required")),
     available: Number(first(tier.availability ?? {}, "available") ?? first(tier, "available") ?? 0),
+    ...(Array.isArray(tier.includes) && tier.includes.length ? { includes: tier.includes.map(String) } : {}),
+    ...(Array.isArray(tier.excludes) && tier.excludes.length ? { excludes: tier.excludes.map(String) } : {}),
+    ...(typeof tier.eligibility === "string" && tier.eligibility ? { eligibilityNote: tier.eligibility } : {}),
   };
 }
 
@@ -217,14 +232,20 @@ export class RealApi implements SalesApi {
   async knowledge(): Promise<EventKnowledge> {
     const [event, faq] = await Promise.all([this.client.event(), this.client.faq()]);
     const list = (value: unknown): string[] => (Array.isArray(value) ? value.map((v) => (typeof v === "string" ? v : String(first(v as Json, "title", "name", "text") ?? ""))) : []);
+    const notIncluded = list(first(event, "not_included"));
     return {
       name: first(event, "name", "title") ?? "Girişimciler Global Connect 2027",
-      dates: first(event, "dates", "date_range") ?? `${first(event, "start_date") ?? ""} – ${first(event, "end_date") ?? ""}`,
-      city: [first(event, "city"), first(event, "country")].filter(Boolean).join(", "),
-      venue: first(event, "venue") ?? "daha sonra duyurulacak",
-      languages: list(first(event, "languages")),
-      themes: list(first(event, "themes")),
-      notIncluded: list(first(event, "not_included")),
+      organizer: first(event, "organizer") ?? undefined,
+      description: first(event, "description_tr", "description") ?? undefined,
+      audience: list(first(event, "audience")),
+      dates: first(event, "dates", "date_range") ?? dateRange(first(event, "start_date"), first(event, "end_date")),
+      // Gerçek kayıtta şehir "location" alanındadır ("İstanbul, Türkiye").
+      city: first(event, "location") ?? [first(event, "city"), first(event, "country")].filter(Boolean).join(", "),
+      venue: String(first(event, "venue") ?? "daha sonra duyurulacak").replace(/\s*\(demo\)\s*$/i, ""),
+      languages: list(first(event, "languages")).map((l) => ({ tr: "Türkçe", en: "İngilizce" })[l] ?? l),
+      themes: list(first(event, "pillars", "themes")),
+      // Sunucu bunu ayrı bir alanda vermiyor; yarışma kuralı gereği seyahat hiçbir bilete dahil değildir.
+      notIncluded: notIncluded.length > 0 ? notIncluded : ["uçak bileti", "konaklama", "vize"],
       notGuaranteed: list(first(event, "not_guaranteed")),
       applicationOnly: ["investor matchmaking", "founder office hours"],
       faq: faq.data.map((f) => ({ question: String(first(f, "question", "q") ?? ""), answer: String(first(f, "answer", "a") ?? "") })),
@@ -233,7 +254,8 @@ export class RealApi implements SalesApi {
 
   async pollEvents(cursor?: string): Promise<{ events: ApiEvent[]; cursor: string }> {
     const events: ApiEvent[] = [];
-    let after = cursor;
+    // Henüz hiç olay yokken imleç boştur; sunucu boş "after" değerini reddeder (en az bir karakter ister).
+    let after = cursor || undefined;
     for (;;) {
       const page = await this.client.events(after);
       events.push(...page.data.map(toEvent));

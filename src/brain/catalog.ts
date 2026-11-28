@@ -19,6 +19,11 @@ export type Tier = {
   requiresApproval: boolean;
   /** Şu an müsait koltuk. Anlık görüntüdür, rezervasyon değildir. */
   available: number;
+  /** Bilete dahil olanlar ve olmayanlar, sunucunun kataloğundan ("Main Stage", "Investor Lounge" ...). */
+  includes?: string[];
+  excludes?: string[];
+  /** Kimlerin alabileceğine dair sunucudaki açıklama ("Aktif öğrenci belgesi ... gerekir"). */
+  eligibilityNote?: string;
 };
 
 export type Campaign = {

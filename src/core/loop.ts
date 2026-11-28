@@ -17,6 +17,8 @@ import { handleCustomerMessage, handleDayTick, handleSystemEvent } from "./pipel
 export type DaySummary = {
   day: number;
   events: number;
+  /** Yapılan sesli görüşme sayısı (bir görüşme, kaç tur sürerse sürsün tek temastır). */
+  calls: number;
   sent: number;
   failed: number;
   cancelled: number;
@@ -53,7 +55,7 @@ export async function refreshCatalog(deps: Pick<Deps, "api" | "catalog">): Promi
 export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<DaySummary> {
   const { api, store } = deps;
   const today = await api.currentDay();
-  const summary: DaySummary = { day: today, events: 0, sent: 0, failed: 0, cancelled: 0, errors: [] };
+  const summary: DaySummary = { day: today, events: 0, calls: 0, sent: 0, failed: 0, cancelled: 0, errors: [] };
   const stopped = () => Boolean(options.stopFile && existsSync(options.stopFile));
 
   // Bir müşterideki hata (model zaman aşımı, beklenmedik veri) diğerlerini durdurmamalı.
@@ -112,6 +114,7 @@ export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<Day
     isolated(id, async () => {
       const result = await handleDayTick(deps, id, today);
       if (result.consentViolation) summary.halted = `izin ihlali: ${result.consentViolation}`;
+      if (result.called) summary.calls++;
     }),
   );
   await flush(deps, today, summary, stopped);
@@ -124,7 +127,8 @@ export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<Day
  * yüksek olanlar önce alınır; sınırı aşanlar bugün atlanır ve ertesi gün yeniden sıraya girer.
  */
 function firstTouchBudget(deps: Deps, today: number, ids: string[]): string[] {
-  const cap = Number((deps.policy.raw.rollout as { first_touches_per_day?: number } | undefined)?.first_touches_per_day ?? 0);
+  // Ortam değişkeni ayarın önüne geçer: denemede dosyayı değiştirmeden "FIRST_TOUCHES_PER_DAY=3 npm start -- --once".
+  const cap = Number(process.env.FIRST_TOUCHES_PER_DAY ?? (deps.policy.raw.rollout as { first_touches_per_day?: number } | undefined)?.first_touches_per_day ?? 0);
   if (cap <= 0) return ids;
 
   const { store } = deps;

@@ -129,6 +129,20 @@ Track'ler (en az birinde derinlik): A satış kararı, B kanallar arası orkestr
 - **Düzeltilen eşlemeler** (`src/core/real-api.ts`): kampanya indirimi `discount_type` + `value` alanlarında, ülke kısıtı `eligible_residence_countries` listesinde; müşterinin şehri ve ülkesi `location` içinde, pazarı `lead_market` alanında. Bunlar düzeltilmeden önce kampanya indirimi 0 okunuyor ve ABD kampanyası herkese açık sanılıyordu.
 - **Biletlerde kontenjan gerçek:** örneğin Student Pass 120 kişilik, 64 boş.
 
+## İlk gerçek çalıştırmadan öğrenilenler (28 Kasım akşamı, geliştirme çalışmasında)
+
+`FIRST_TOUCHES_PER_DAY=3 npm start -- --once` ile, her seferinde üç müşteriyle. Bir satış uçtan uca tamamlandı
+(lead_022: Founder Pass, EARLY20 ile $231.20; sipariş `confirmed_mock`, ödeme `not_charged`). Denetim kaydı boş kaldı: ihlal yok.
+
+- **Çalışma türleri:** `dev` (bizimki), `demo`, `hidden`. Belgeye göre gizli ve demo çalışmaları takım sıfırlayamaz; geliştirme çalışması `POST /runs/{id}/reset` ile başa döner. 1000 kişilik liste yalnızca organizatöre açık bir uç noktada.
+- **Eski çalışma sıfırlanmalı:** müşteriler kişiliklerden üretilmeden önce açılmış çalışmada görüşme başlatılamıyor (`PERSONA_NOT_FOUND`: "reset the run"). Sıfırlamadan sonra 25 müşteri geldi (10 kurucu, 5 yatırımcı, 6 profesyonel, 4 öğrenci), hepsinin tipi kayıtta yazıyor.
+- **Görüşmede ilk sözü müşteri söyler**, çoğu zaman bir soruyla ("Evet, buyrun. Yatırımcı görüşmesi garanti mi?"). Agent artık ilk sözünde kendini tanıtıp o soruyu yanıtlıyor.
+- **Görüşme çoğu zaman müşterinin bir isteğiyle biter** ("özetini e-posta ile gönderin"). Bu son söz artık işleniyor ve özet istenen kanaldan gönderiliyor.
+- **Müşteri onayını sunucu kendisi kaydediyor:** müşteri görüşmede "evet, almak istiyorum" deyince sipariş `approval_id` ile açıldı; bizim ayrıca bir şey göndermemiz gerekmedi.
+- **Olay imleci boş gönderilemez:** `after` en az bir karakter olmalı; ilk turda olay yoksa imleç boş kalıyordu ve ikinci tur `VALIDATION_ERROR` alıyordu. Düzeltildi.
+- **Etkinlik bilgisi:** şehir `location`, temalar `pillars` alanında; düzenleyen `organizer` ("Girişimciler Company"). Biletlerde `includes`, `excludes` ve `eligibility` alanları var; agent artık bunları biliyor.
+- **Teklif bir gün geçerli** (`expires_at` teklif anından 24 saat sonra).
+
 ## Geliştirici araçları
 
 - `POST /dev/evaluate`: kendi çalışmamızı açık senaryolara karşı skorlar.

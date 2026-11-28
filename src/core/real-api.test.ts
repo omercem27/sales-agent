@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { RealApi, toCampaign, toEvent, toLeadSeed, toTier, normalizeSegment } from "./real-api.ts";
+import { RealApi, toCampaign, toEvent, toLeadSeed, toTier, normalizeSegment, dateRange } from "./real-api.ts";
 import { SandboxClient } from "./sandbox-client.ts";
 
 type Reply = { status?: number; body?: unknown };
@@ -219,5 +219,41 @@ describe("gerçek sandbox'tan gelen kayıtlar (28 Kasım'da /leads ve /campaigns
       ["lead_001", "Merve Kaya", "New York", "US", "US", "founder", 350, "qualified"],
     );
     assert.deepEqual(lead.consent, { voice: true, whatsapp: true, email: false });
+  });
+});
+
+describe("etkinlik ve bilet bilgisi (28 Kasım'da /event ve /tickets cevabından)", () => {
+  test("tarih aralığı okunur hâle gelir", () => {
+    assert.equal(dateRange("2027-05-15", "2027-05-16"), "15-16 Mayıs 2027");
+    assert.equal(dateRange("2027-05-31", "2027-06-01"), "31 Mayıs 2027 – 1 Haziran 2027");
+    assert.equal(dateRange("2027-05-15", "2027-05-15"), "15 Mayıs 2027");
+  });
+
+  test("bilet: dahil olanlar, olmayanlar ve uygunluk koşulu", () => {
+    const tier = toTier({
+      id: "pass_student",
+      name: "Student Pass",
+      price_usd: 89,
+      eligibility: "Aktif öğrenci belgesi veya .edu e-posta doğrulaması gerekir",
+      includes: ["Main Stage", "Builder Sessions", "Community Networking"],
+      excludes: ["Investor-only roundtables"],
+      requires_approval: true,
+      availability: { capacity: 120, confirmed: 47, held: 9, available: 64, state: "open" },
+    });
+    assert.deepEqual([tier?.segment, tier?.priceUsd, tier?.available, tier?.requiresApproval], ["student", 89, 64, true]);
+    assert.deepEqual(tier?.includes, ["Main Stage", "Builder Sessions", "Community Networking"]);
+    assert.deepEqual(tier?.excludes, ["Investor-only roundtables"]);
+    assert.match(tier?.eligibilityNote ?? "", /öğrenci belgesi/);
+  });
+});
+
+describe("olay imleci", () => {
+  test("boş imleç sunucuya gönderilmez: ilk turdan sonra olay yoksa ikinci tur doğrulama hatası almaz", async () => {
+    const seen: (string | undefined)[] = [];
+    const client = { events: async (after?: string) => (seen.push(after), { data: [], next_cursor: null, has_more: false }) } as unknown as SandboxClient;
+    const api = new RealApi(client, { startedAt: new Date() });
+    const first = await api.pollEvents(undefined);
+    await api.pollEvents(first.cursor);
+    assert.deepEqual(seen, [undefined, undefined]);
   });
 });

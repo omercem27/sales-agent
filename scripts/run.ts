@@ -76,7 +76,7 @@ for (;;) {
     store.setMeta("day", String(summary.day));
     const remaining = client.rateLimit["x-ratelimit-remaining"];
     console.log(
-      `${new Date().toISOString().slice(11, 19)} gün ${summary.day}: ${summary.events} olay, ${summary.sent} gönderildi, ` +
+      `${new Date().toISOString().slice(11, 19)} gün ${summary.day}: ${summary.events} olay, ${summary.calls} görüşme, ${summary.sent} mesaj gönderildi, ` +
         `${summary.cancelled} iptal, ${summary.failed} başarısız` +
         (remaining ? ` · kalan kota ${remaining}` : "") +
         (summary.halted ? ` · DURDU: ${summary.halted}` : ""),

@@ -33,7 +33,9 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 |---|---|
 | Karar tablosu, denetim, sipariş kapısı | Hazır, test edildi |
 | Veritabanı, gönderim kuyruğu, saatlik döngü | Hazır; taklit API'ye karşı 21 gün uçtan uca test edildi |
-| Organizatör API bağlantısı | **Yok.** `src/core/api.ts` arayüzünü uygulayan tek dosya yazılacak (doküman bekleniyor) |
+| Organizatör API istemcisi | **Yazıldı, hiç gerçek istek atılmadı.** `src/core/sandbox-client.ts`; sözleşmeye göre, sahte ağ katmanıyla test edildi |
+| Gerçek bilet ve kampanya seçimi | Hazır: `src/brain/catalog.ts` (müşteri tipine göre dört bilet, iki kampanya) |
+| İşleme hattının gerçek akışa bağlanması | **Yok.** Hat hâlâ eski varsayımla (gün bazlı bilet, hold'suz sipariş) çalışıyor; bkz. [SANDBOX.md](SANDBOX.md) |
 | Anlama, mesaj yazma, onay kontrolü (model) | **Yazıldı, hiç çalıştırılmadı.** Model anahtarı gelince `npm run eval:extract` ile ölçülecek |
 | Sesli görüşme, kademeli yayın, değerlendirici, dashboard | Yok |
 
@@ -44,6 +46,7 @@ Agent'ı durdurmak için proje klasöründe `STOP` adlı boş bir dosya oluştur
 | Yer | İçerik |
 |---|---|
 | [EKIP.md](EKIP.md) | Kim neye bakıyor |
+| [SANDBOX.md](SANDBOX.md) | Organizatörün sistemi: biletler, kampanyalar, API, puanlama, varsayımlarımızla farklar |
 | [MIMARI.md](MIMARI.md) | Tasarım ve modüller arası sözleşme |
 | `policy/rules.yaml` | Karar tablosu: hangi durumda ne yapılır |
 | `policy/tests.yaml` | Karar tablosu testleri, düz cümlelerle |
@@ -54,7 +57,9 @@ Agent'ı durdurmak için proje klasöründe `STOP` adlı boş bir dosya oluştur
 | `src/brain/conversation.test.ts` | Gerçek bir deneme konuşmasının çok adımlı testi |
 | `eval/extract-cases.yaml` | Anlama test seti: gerçek müşteri mesajları ve beklenen sonuçlar |
 | `src/guard/` | Gönderim öncesi denetim ve sipariş kapısı |
-| `src/core/api.ts` | Organizatör API'sinin bizim tanımladığımız arayüzü |
+| `src/core/sandbox-client.ts` | Gerçek sandbox API'si için HTTP istemcisi: adresler, tekrar deneme, hata biçimi |
+| `src/brain/catalog.ts`, `eval/seed.ts` | Bilet ve kampanya seçimi; sitedeki başlangıç verisinin kopyası |
+| `src/core/api.ts` | (Eski varsayım) işleme hattının kullandığı arayüz; gerçek akışa göre yeniden yazılacak |
 | `src/core/db.ts` | Veritabanı: müşteriler, konuşmalar, kuyruk, teklifler, siparişler, karar günlüğü |
 | `src/core/pipeline.ts` | Tek bir olayı baştan sona işler; mesajı kuyruğa yazar |
 | `src/core/loop.ts` | Bir günü çalıştırır: olaylar, gönderim, yeni gün kararları, CRM |

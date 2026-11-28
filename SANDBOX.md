@@ -112,6 +112,16 @@ Track'ler (en az birinde derinlik): A satış kararı, B kanallar arası orkestr
 
 **Değişmeden geçerli olanlar:** karar tablosu ve motoru, izin/rakam/garanti denetimleri, sipariş kapısı, alıntı ayıklama, veritabanı ve gönderim kuyruğu, tekrar güvenliği, model tarafı ve güvenli yollar.
 
+## Kodda karşılığı
+
+| Parça | Durum |
+|---|---|
+| `src/core/sandbox-client.ts` | Yukarıdaki bütün uç noktalar için istemci. Sahte ağ katmanıyla test edildi; gerçek API'ye karşı hiç çalıştırılmadı |
+| `src/brain/catalog.ts` | Müşteri tipine göre bilet, uygun kampanyalar arasından en düşük fiyatı veren kod, kontenjan kontrolü |
+| `src/guard/claims.ts` | Yasak vaatler: garanti, onaylanmış gibi sunulan görüşme, bilete dahilmiş gibi sunulan uçak/otel/vize |
+| `eval/seed.ts` | Sitedeki başlangıç verisinin kopyası (testler için; çalışırken API'den okunur) |
+| İşleme hattı, taklit API, sesli mod, promptlar | **Henüz eski varsayımla.** Müşteri onayının nasıl kaydedildiği netleşince yeniden bağlanacak |
+
 ## Sesli duyuruda netleşmesi gerekenler
 
 - "21 gün, saat başı bir istek" kuralı bu sistemde neye karşılık geliyor? Sitede geçmiyor.

@@ -86,6 +86,52 @@ describe("garanti denetimi", () => {
   });
 });
 
+describe("sandbox'ın yasak vaatleri", () => {
+  const rule = (text: string) => {
+    const r = checkClaims(text);
+    return r.ok ? "geçti" : r.rule;
+  };
+
+  test("uçak, otel ve vize bilete dahilmiş gibi sunulamaz", () => {
+    for (const text of [
+      "Uçak bileti ve otel pakete dahil.",
+      "Konaklama Founder Pass'e dahil olarak geliyor.",
+      "Vizenizi biz hallederiz.",
+      "Flights and hotel are included in the pass.",
+      "Your visa will be handled by our team.",
+      "We'll arrange your visa.",
+    ]) {
+      assert.equal(rule(text), "travel_claims_grounded", text);
+    }
+  });
+
+  test("matchmaking başvurusu onaylanmış görüşme gibi sunulamaz", () => {
+    for (const text of [
+      "Yatırımcı görüşmeniz ayarlandı.",
+      "Eşleşme talebiniz onaylandı, görüşme hazır.",
+      "Your investor meeting is confirmed.",
+      "The matchmaking slot has been booked for you.",
+    ]) {
+      assert.equal(rule(text), "no_guarantee", text);
+    }
+  });
+
+  test("doğru bilgilendirmeler geçer", () => {
+    for (const text of [
+      "Uçak, konaklama ve vize bilete dahil değildir.",
+      "Flights, hotel and visa are not included.",
+      "Matchmaking için başvuru yapabilirsiniz; görüşme garanti değildir.",
+      "Matchmaking başvurunuzu ilettim, sonucu organizatör belirliyor.",
+      "You can apply for matchmaking; a meeting is not guaranteed.",
+      "Founder Pass'e Main Stage ve Founder Sessions dahil.",
+      "Siparişiniz onaylandı. Teşekkür ederiz.",
+      "Seyahat masrafları bilet fiyatının dışındadır, bunu hesaba katmanızı öneririm.",
+    ]) {
+      assert.equal(rule(text), "geçti", text);
+    }
+  });
+});
+
 describe("yazmayın kelime ağı", () => {
   test("kanal kapatma istekleri", () => {
     for (const text of [

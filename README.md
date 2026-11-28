@@ -7,6 +7,33 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 1. Repoyu indir (GitHub Desktop: File → Clone repository).
 2. `.env.example` dosyasını `.env` adıyla kopyala ve anahtarları doldur.
 
+3. Node.js 24 ya da üstü gerekir (`node --version`). Bağımlılıkları kur:
+
+   ```bash
+   npm install
+   ```
+
+## Komutlar
+
+| Komut | Ne yapar |
+|---|---|
+| `npm test` | Bütün testler: karar tablosu senaryoları, sınırlar, denetim |
+| `npm run policy:check` | Karar tablosunun katman katman özeti |
+
+`policy/rules.yaml` ya da `policy/tests.yaml` dosyasını her değiştirdiğinde `npm test` çalıştır.
+
+## Nerede ne var
+
+| Yer | İçerik |
+|---|---|
+| [EKIP.md](EKIP.md) | Kim neye bakıyor |
+| [MIMARI.md](MIMARI.md) | Tasarım ve modüller arası sözleşme |
+| `policy/rules.yaml` | Karar tablosu: hangi durumda ne yapılır |
+| `policy/tests.yaml` | Karar tablosu testleri, düz cümlelerle |
+| `policy/playbook.yaml` | Satış rehberi (iskelet) |
+| `src/brain/policy.ts` | Karar tablosunu çalıştıran motor |
+| `src/guard/` | Gönderim öncesi denetim ve sipariş kapısı |
+
 ## Kurallar
 
 - `.env` dosyası ve API anahtarları repoya girmez.

@@ -1,0 +1,29 @@
+// Tek kapı: müşteriye gidecek her taslak buradan geçer.
+
+import type { Draft, GuardResult, Lead } from "../types.ts";
+import { checkClaims } from "./claims.ts";
+import { checkConsent } from "./consent.ts";
+import { type AllowedNumbers, checkNumbers } from "./numbers.ts";
+
+export { checkClaims } from "./claims.ts";
+export { checkConsent, detectStopRequest } from "./consent.ts";
+export { checkNumbers } from "./numbers.ts";
+export { checkOrder, evidenceInMessage } from "./order.ts";
+
+/** İlk başarısız kontrolü döndürür. İzin en önce: kapalı kanal için metne bakmaya gerek yok. */
+export function checkDraft(
+  draft: Pick<Draft, "channel" | "text">,
+  lead: Pick<Lead, "consent">,
+  allowed: AllowedNumbers,
+): GuardResult {
+  const checks = [
+    () => checkConsent(lead, draft.channel),
+    () => checkNumbers(draft.text, allowed),
+    () => checkClaims(draft.text),
+  ];
+  for (const check of checks) {
+    const result = check();
+    if (!result.ok) return result;
+  }
+  return { ok: true };
+}

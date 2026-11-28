@@ -25,7 +25,10 @@ function compare(field: string, expected: unknown, actual: unknown): FieldResult
     ? sameSet(expected, actual)
     : typeof expected === "boolean"
       ? Boolean(actual) === expected
-      : expected === actual;
+      : // "null" beklemek: alan hiç doldurulmamış olmalı.
+        expected === null
+        ? actual === undefined || actual === null
+        : expected === actual;
   return { field, expected, actual, ok };
 }
 

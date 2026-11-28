@@ -42,6 +42,16 @@ call:
 # ---------------------------------------------------------------------------
 # YAYIN — kötü bir sürüm bütün müşterilere ulaşmadan durur
 # ---------------------------------------------------------------------------
+ticketing:
+  # Doğru kişiye doğru bilet. CRM kaydındaki tip ile müşterinin söylediği tip çelişirse:
+  #   crm_unless_approved  Kayıt geçerli. Müşterinin söylediği bilet organizatör onayı gerektiriyorsa
+  #                        (Student, Investor) uygunluk başvurusu yapılır; onaylanırsa o bilet satılır.
+  #                        Onay gerektirmeyen bir bilete (Founder, Community) söz üzerine geçilmez;
+  #                        durum CRM'e not düşülür ve kayıt incelenmek üzere işaretlenir.
+  #   customer             Müşterinin sözü geçerli (kayıtların eski ya da hatalı olduğu biliniyorsa).
+  # Kayıtta tip yoksa her iki ayarda da müşterinin sözü kullanılır.
+  on_segment_conflict: crm_unless_approved
+
 rollout:
   # Bir günde en çok kaç müşteriyle İLK KEZ temas kurulur; 0 = sınır yok.
   # 1000 müşteride herkese aynı gün ulaşmak hem bir saate sığmayabilir hem de kötü bir ilk mesajın

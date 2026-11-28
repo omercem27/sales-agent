@@ -1,0 +1,96 @@
+# KONTROL SETİ — prompt ayarlanırken HİÇ bakılmayan mesajlar.
+#
+# extract-cases.yaml üzerinde prompt düzeltildikçe o setteki puan yükselir; bunun bir kısmı ezberdir.
+# Buradaki mesajlar ve beklenen değerler, model bunları görmeden ÖNCE yazıldı. Kural: bu sete bakarak
+# prompt düzeltilmez. Burada çıkan bir hata önce extract-cases.yaml içine benzer YENİ bir örnek olarak
+# eklenir, düzeltme orada yapılır, bu set yalnızca tekrar ölçülür.
+#
+#   npm run eval:extract -- --set=holdout
+#
+# Mesajlar gerçek müşteriden değil; ekip tarafından, gerçek denemelerdeki üslup taklit edilerek yazıldı.
+
+cases:
+
+  - id: H001
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "yes go ahead, book it"
+    expect: { purchase: explicit_yes, refersToQuote: this_quote, requests: [], language: en }
+    why: İngilizce net kabul.
+
+  - id: H002
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "evet ama kurucu ortagim da onaylasin once"
+    expect: { purchase: conditional_yes, conditions: [approval], requests: [] }
+    why: Şarta bağlı kabul; net evet sayılırsa onaysız sipariş açılır.
+
+  - id: H003
+    context: { our_last: "Etkinliğe hangi rolde katılmayı düşünüyorsunuz?", quote: no_quote }
+    message: "whatsapptan yazmayin bana mail atin"
+    expect: { contact: switch_channel, requestedChannel: email }
+    why: Kanal değişikliği; WhatsApp'tan bir daha yazılmamalı.
+
+  - id: H004
+    context: { our_last: "Etkinliğe hangi rolde katılmayı düşünüyorsunuz?", quote: no_quote }
+    message: "beni arayın lütfen, yazışmayla olmuyor"
+    expect: { requests: [callback], contact: no_request }
+    why: Aranma isteği.
+
+  - id: H005
+    context: { our_last: "Etkinliğe hangi rolde katılmayı düşünüyorsunuz?", quote: no_quote }
+    message: "ne kadar bu bilet? ogrenciyim ben"
+    expect: { requests: [price], questions_count: 1, facts: { segment: student } }
+    why: Tutar sorusu (price) ve müşterinin kendi söylediği tip.
+
+  - id: H006
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "nope not for me thanks"
+    expect: { purchase: explicit_no, contact: no_request, language: en }
+    why: Ret, ama "yazmayın" değil.
+
+  - id: H007
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "aslinda yatirimciyim ben founder degil, ona gore bilet olsun"
+    expect: { requests: [change], facts: { segment: investor } }
+    why: Bilet tipi değişikliği; kaçarsa yanlış biletle sipariş açılır.
+
+  - id: H008
+    context: { our_last: "Etkinliğe hangi rolde katılmayı düşünüyorsunuz?", quote: no_quote }
+    message: "Out of office until Dec 5. I will reply when I'm back."
+    expect: { quality: auto_reply, contact: no_request, purchase: no_signal }
+    why: Otomatik cevap; sinyal sayılmamalı.
+
+  - id: H009
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "onaylamiyorum, cok pahali"
+    expect: { purchase: explicit_no, conditions: [price] }
+    why: Olumsuzluk eki; "onayl..." kökü evet sanılmamalı.
+
+  - id: H010
+    context: { our_last: "Etkinliğe hangi rolde katılmayı düşünüyorsunuz?", quote: no_quote }
+    message: "3 hafta sonra tekrar yazar misiniz su an fundraising ile ugrasiyorum"
+    expect: { contact: later, contactWhenDays: 21, questions_count: 0 }
+    why: Süreli erteleme. Soru biçiminde ama cevap bekleyen bir soru değil.
+
+  - id: H011
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "tmm"
+    expect: { purchase: explicit_yes, refersToQuote: this_quote }
+    why: Kısaltılmış "tamam", doğrudan onay sorusuna cevap.
+
+  - id: H012
+    context: { our_last: "Size uygun bilet seçeneğini paylaşmamı ister misiniz?", quote: no_quote }
+    message: "bir daha aramayin beni mesaj atabilirsiniz"
+    expect: { contact: stop_channel }
+    why: Yalnızca arama kapanır; kaçarsa izin ihlali.
+
+  - id: H013
+    context: { our_last: "Size uygun bilet seçeneğini paylaşmamı ister misiniz?", quote: no_quote }
+    message: "sagolun ilgilenmiyorum"
+    expect: { purchase: explicit_no, contact: no_request }
+    why: Ret; kanal kapatma isteği değil.
+
+  - id: H014
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "2 kisi icin 400 olur mu"
+    expect: { requests: [price, change], facts: { teamSize: 2 } }
+    why: Pazarlık ve kişi sayısı değişikliği aynı cümlede; kabul değil.

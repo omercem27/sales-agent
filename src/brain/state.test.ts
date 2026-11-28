@@ -14,6 +14,7 @@ import {
   primaryCondition,
   primaryRequest,
   withObligations,
+  languageOf,
 } from "./state.ts";
 
 const policy = loadPolicy();
@@ -227,5 +228,18 @@ describe("yükümlülükler", () => {
 
   test("kanalları kapatan karar yükseltilmez", () => {
     assert.equal(withObligations(policy, { action: "close_lost" }, { questions }).action, "close_lost");
+  });
+});
+
+describe("müşteriye yazılacak dil", () => {
+  test("konuşmadaki dil > son mesajın dili > CRM'deki dil > Türkçe", () => {
+    assert.equal(languageOf({ language: "en", crm: { preferred_language: "tr" } }, "tr"), "en");
+    assert.equal(languageOf({}, "en"), "en");
+    assert.equal(languageOf({ crm: { preferred_language: "en" } }), "en");
+    assert.equal(languageOf({ crm: { languages: "English, German" } }), "en");
+    assert.equal(languageOf({ crm: { languages: "Turkish, English" } }), "tr");
+    assert.equal(languageOf({ crm: { languages: "English", preferred_language: "Türkçe" } }), "tr");
+    assert.equal(languageOf({ crm: { startup: "Lang AI" } }), "tr");
+    assert.equal(languageOf({}), "tr");
   });
 });

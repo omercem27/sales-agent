@@ -125,7 +125,10 @@ export class Llm {
   constructor(options: LlmOptions = {}) {
     this.provider = options.provider ?? detectProvider();
     // SDK 429, 5xx ve bağlantı hatalarını kendisi bekleyip tekrar dener.
-    if (this.provider === "anthropic") this.anthropic = new Anthropic({ maxRetries: 4 });
+    // Zaman aşımı: SDK'nın varsayılanı 10 dakikadır; tek bir askıda kalan çağrı bütün turu bekletmesin.
+    if (this.provider === "anthropic") {
+      this.anthropic = new Anthropic({ maxRetries: 4, timeout: Number(process.env.LLM_TIMEOUT_SECONDS ?? 60) * 1000 });
+    }
     this.limit = options.concurrency ?? 8;
     this.onUsage = options.onUsage;
     this.fetchImpl = options.fetch ?? ((url, init) => fetch(url, init));

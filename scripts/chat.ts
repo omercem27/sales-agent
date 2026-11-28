@@ -6,6 +6,9 @@
 //   npm run chat -- email        başka kanal
 //   npm run chat -- whatsapp investor        müşteri tipi: founder | investor | operator | student
 //   npm run chat -- whatsapp --scripted      modelsiz (şablonlarla); yalnızca akışı denemek için
+//   npm run chat -- whatsapp founder --say="selam|kaç para|onaylıyorum"
+//                                            müşterinin cevapları önceden verilir ("|" ile ayrılır, boş = cevap yok);
+//                                            aynı konuşmayı prompt değişikliğinden önce ve sonra karşılaştırmak için
 //
 // Teklifi onaylamak için "onaylıyorum" yaz: taklit sunucu yalnızca bu kelimeyi içeren cevabı
 // müşteri onayı olarak kaydeder (gerçek sandbox'ta bunu müşteriyi oynayan yapay zekâ belirler).
@@ -56,12 +59,18 @@ const deps: Deps = { api, store, brain, policy: loadPolicy(), totalDays: 21, cat
 // Taklit sunucu, içinde "onaylıyorum" geçen cevabı müşteri onayı sayar.
 const approve = (text: string) => /onayl[ıi]yorum|i confirm|confirmed/i.test(text);
 
-const rl = createInterface({ input: process.stdin, output: process.stdout });
+const said = args.find((a) => a.startsWith("--say="))?.slice("--say=".length).split("|");
+const rl = said ? undefined : createInterface({ input: process.stdin, output: process.stdout });
 // Girdi kapanırsa (Ctrl+D) soru sonsuza kadar beklemesin.
 const ask = (question: string) =>
   new Promise<string>((resolve) => {
-    rl.once("close", () => resolve("/q"));
-    rl.question(question).then(resolve, () => resolve("/q"));
+    if (said) {
+      const next = said.shift() ?? "/q";
+      console.log(`${question}${next}`);
+      return resolve(next);
+    }
+    rl!.once("close", () => resolve("/q"));
+    rl!.question(question).then(resolve, () => resolve("/q"));
   });
 let shownDecisions = 0;
 let shownMessages = 0;
@@ -92,7 +101,7 @@ for (;;) {
 
   const lead = store.getLead("sen");
   const open = Object.entries(lead.consent).filter(([, ok]) => ok).map(([c]) => c);
-  console.log(`  aşama ${lead.stage} · açık kanallar: ${open.join(", ") || "yok"} · mesaj ${shownMessages ? store.counters("sen", summary.day).sentTotal : 0}`);
+  console.log(`  aşama ${lead.stage} · dil ${lead.language ?? "?"} · açık kanallar: ${open.join(", ") || "yok"} · mesaj ${shownMessages ? store.counters("sen", summary.day).sentTotal : 0}`);
   if (summary.day >= 21) break;
 
   const reply = (await ask("SEN (boş = cevap yok, /q = çık): ")).trim();
@@ -104,7 +113,7 @@ for (;;) {
   api.advanceDay();
 }
 
-rl.close();
+rl?.close();
 const calls = store.all<{ n: number; i: number; o: number }>(
   "SELECT COUNT(*) AS n, COALESCE(SUM(input_tokens + cache_read + cache_write), 0) AS i, COALESCE(SUM(output_tokens), 0) AS o FROM llm_calls",
 )[0];

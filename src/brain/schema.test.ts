@@ -14,7 +14,8 @@ import type { Lead, Quote } from "../types.ts";
 import { NEUTRAL_UNDERSTANDING } from "./brain.ts";
 import { describeKnownFacts, LlmBrain } from "./llm-brain.ts";
 import { loadPolicy } from "./policy.ts";
-import { type RawUnderstanding, sanitize, UnderstandingSchema } from "./schema.ts";
+import { type RawUnderstanding, REQUESTS, sanitize, UnderstandingSchema } from "./schema.ts";
+import { z } from "zod";
 import { TEMPLATED_ACTIONS } from "./templates.ts";
 
 const policy = loadPolicy();
@@ -34,7 +35,7 @@ const raw = (partial: Partial<RawUnderstanding> = {}): RawUnderstanding => ({
   tone: "neutral",
   language: "tr",
   facts: { segment: null, budgetUsd: null, availableDays: null, teamSize: null, wantsBooth: null, needs: [], budget: null, objections: [] },
-  evidence: { purchase: null, contact: null },
+  evidence: { purchase: null, contact: null, segment: null },
   ...partial,
 });
 
@@ -87,7 +88,10 @@ describe("şema", () => {
       assert.deepEqual([...enumOf(field)].sort(), [...policy.dimensions[dim]].sort(), field);
     }
     // Listeler: tabloda ayrıca "yok" değeri vardır, modelde boş liste.
-    assert.deepEqual([...enumOf("requests"), "no_request"].sort(), [...policy.dimensions.request].sort());
+    assert.deepEqual([...REQUESTS, "no_request"].sort(), [...policy.dimensions.request].sort());
+    // Modelden istenen: soru olmayan istekler; soru türleri sorulardan türetilir.
+    assert.deepEqual(enumOf("requests").sort(), ["callback", "change", "other"]);
+    assert.deepEqual(schema.properties.questions.items.properties.kind.enum.sort(), ["info", "price", "privacy"]);
     assert.deepEqual([...enumOf("conditions"), "no_condition"].sort(), [...policy.dimensions.condition].sort());
   });
 
@@ -140,19 +144,39 @@ describe("modelden geleni temizleme", () => {
 
   test("tekrar eden liste elemanları ve boş sorular temizlenir", () => {
     const u = sanitize(
-      raw({ requests: ["price", "price", "change"], questions: ["  Ücretli mi?  ", " "], facts: { ...raw().facts, availableDays: ["sat", "sat", "sun"], needs: ["stajyer", " "] } }),
+      raw({ requests: ["change", "change"], questions: [{ text: "  Kaç para?  ", kind: "price" }, { text: " ", kind: "info" }, { text: "Kaç para?", kind: "price" }], facts: { ...raw().facts, availableDays: ["sat", "sat", "sun"], needs: ["stajyer", " "] } }),
       "x",
-      undefined,
+      quote,
     );
     assert.deepEqual(u.requests, ["price", "change"]);
-    assert.deepEqual(u.questions, ["Ücretli mi?"]);
+    assert.deepEqual(u.questions, ["Kaç para?"]);
     assert.deepEqual(u.facts, { availableDays: ["sat", "sun"], needs: ["stajyer"] });
   });
 
+  test("istekler sorulardan türetilir: her soru tek bir tür taşır, aynı cümle iki kere etiketlenemez", () => {
+    const requests = (questions: RawUnderstanding["questions"], other: RawUnderstanding["requests"] = []) =>
+      sanitize(raw({ questions, requests: other }), "x", quote).requests;
+    assert.deepEqual(requests([{ text: "Ücretsiz mi?", kind: "info" }]), ["question"]);
+    assert.deepEqual(requests([{ text: "İndirim var mı?", kind: "price" }], ["change"]), ["price", "change"]);
+    assert.deepEqual(requests([{ text: "Mailimi nereden buldunuz?", kind: "privacy" }]), ["privacy"]);
+    assert.deepEqual(requests([{ text: "Kim düzenliyor?", kind: "info" }, { text: "Kaç para?", kind: "price" }], ["callback"]), ["question", "price", "callback"]);
+    assert.deepEqual(requests([]), []);
+  });
+
+  test("teklif yokken \"değişiklik\" isteği olmaz: yeni bilgi zaten kayda girer", () => {
+    const change = raw({ requests: ["change"], facts: { ...raw().facts, teamSize: 2 } });
+    assert.deepEqual(sanitize(change, "x", undefined).requests, []);
+    assert.equal(sanitize(change, "x", undefined).facts.teamSize, 2);
+    assert.deepEqual(sanitize(change, "x", quote).requests, ["change"]);
+  });
+
   test("müşterinin söylediği tip ve bütçe kayda girer; anlamsız bütçe atılır", () => {
-    const facts = (segment: RawUnderstanding["facts"]["segment"], budgetUsd: number | null) =>
-      sanitize(raw({ facts: { ...raw().facts, segment, budgetUsd } }), "x", undefined).facts;
+    const facts = (segment: RawUnderstanding["facts"]["segment"], budgetUsd: number | null, quote: string | null = "yatırımcıyım") =>
+      sanitize(raw({ facts: { ...raw().facts, segment, budgetUsd }, evidence: { purchase: null, contact: null, segment: quote } }), "ben yatırımcıyım", undefined).facts;
     assert.deepEqual(facts("investor", 650), { segment: "investor", budgetUsd: 650 });
+    // Tip, müşterinin kendi sözüne dayanmıyorsa kayda girmez: yanlış tip yanlış bilet demektir.
+    assert.deepEqual(facts("student", 650, "öğrenciyim"), { budgetUsd: 650 });
+    assert.deepEqual(facts("student", 650, null), { budgetUsd: 650 });
     assert.deepEqual(facts(null, 0), {});
     assert.deepEqual(facts(null, -5), {});
   });
@@ -253,7 +277,10 @@ describe("anlama test seti ve puanlama", () => {
   const { cases } = parse(readFileSync(join(root, "eval", "extract-cases.yaml"), "utf8")) as { cases: ExtractCase[] };
 
   test("her örnek şemadaki alanları ve değerleri kullanıyor", () => {
-    const shape = UnderstandingSchema.partial().extend({ facts: UnderstandingSchema.shape.facts.partial().optional() });
+    const shape = UnderstandingSchema.partial().extend({
+      facts: UnderstandingSchema.shape.facts.partial().optional(),
+      requests: z.array(z.enum(REQUESTS)).optional(),
+    });
     for (const c of cases) {
       const { questions_count, ...fields } = c.expect;
       assert.ok(questions_count === undefined || typeof questions_count === "number", c.id);
@@ -264,9 +291,9 @@ describe("anlama test seti ve puanlama", () => {
 
   test("puanlama: listeler sırasız, yazılmayan alan puanlanmaz", () => {
     const u = sanitize(
-      raw({ requests: ["price", "change"], questions: ["a?"], facts: { ...raw().facts, teamSize: 2, availableDays: ["tue", "mon"] } }),
+      raw({ requests: ["change"], questions: [{ text: "a?", kind: "price" }], facts: { ...raw().facts, teamSize: 2, availableDays: ["tue", "mon"] } }),
       "x",
-      undefined,
+      quote,
     );
     const results = scoreCase({ requests: ["change", "price"], questions_count: 1, facts: { teamSize: 2, availableDays: ["mon", "tue"] }, declinedInfo: false }, u);
     assert.deepEqual(results.map((r) => r.ok), [true, true, true, true, true]);

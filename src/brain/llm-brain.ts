@@ -98,6 +98,13 @@ export function describeKnownFacts(event: EventKnowledge, tiers: Tier[], campaig
 
 const block = (tag: string, body: string) => `<${tag}>\n${body}\n</${tag}>`;
 
+/** Dil talimatı açık yazılır: notların hepsi Türkçe olduğu için küçük modeller İngilizce konuşmada Türkçeye kayıyordu. */
+const LANGUAGE_NOTE = {
+  tr: "Türkçe",
+  mixed: "Türkçe (müşteri araya İngilizce terimler katıyor; onun terimlerini çevirme)",
+  en: "English. Write the ENTIRE message in English, including the subject line. The notes you were given are in Turkish: translate them, do not copy them.",
+} as const;
+
 export class LlmBrain implements Brain {
   private readonly prompts = {
     extract: load("extract.md"),
@@ -149,13 +156,14 @@ export class LlmBrain implements Brain {
         block("bilinenler", this.knownFacts),
         block("aksiyon", input.action),
         block("kanal", input.channel),
-        block("dil", input.language),
         block("teklif", describeQuote(input.quote)),
         order ? block("siparis_durumu", order) : "",
         block("durum", input.situation.length ? input.situation.map((s) => `- ${s}`).join("\n") : "(yok)"),
         block("musteri_hakkinda_bildiklerimiz", describeLead(input.lead)),
         block("yanitlanacak_sorular", input.mustAnswer.length ? input.mustAnswer.map((q) => `- ${q}`).join("\n") : "(yok)"),
         block("konusma", history || "(henüz konuşma yok)"),
+        // Dil en sonda: çıktıya en yakın talimat en güvenilir uyulan talimattır.
+        block("dil", LANGUAGE_NOTE[input.language]),
         input.rejected
           ? block("reddedilen_taslak", `${input.rejected.text}\n\nReddedilme nedeni (${input.rejected.rule}): ${input.rejected.detail}`)
           : "",

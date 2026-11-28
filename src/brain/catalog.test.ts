@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { SEED_CAMPAIGNS, SEED_TIERS } from "../../eval/seed.ts";
-import { bestCampaign, eligibleCampaigns, planOffer, tierFor, withinBudget } from "./catalog.ts";
+import { bestCampaign, eligibleCampaigns, planOffer, tierFor, withinBudget, reconcileSegment } from "./catalog.ts";
 
 const today = new Date("2026-11-28T12:00:00Z");
 const plan = (customer: Parameters<typeof planOffer>[0], on = today, tiers = SEED_TIERS) =>
@@ -90,5 +90,36 @@ describe("bütçe", () => {
 
   test("bütçe bilinmiyorsa engel sayılmaz", () => {
     assert.equal(withinBudget(549, undefined), true);
+  });
+});
+
+describe("doğru kişiye doğru bilet: kayıt ile müşterinin sözü çelişirse", () => {
+  const tiers = [
+    { id: "pass_founder", name: "Founder Pass", segment: "founder", priceUsd: 289, requiresApproval: false, available: 10 },
+    { id: "pass_student", name: "Student Pass", segment: "student", priceUsd: 89, requiresApproval: true, available: 10 },
+    { id: "pass_community", name: "Community Pass", segment: "operator", priceUsd: 169, requiresApproval: false, available: 10 },
+  ] as Parameters<typeof reconcileSegment>[1];
+
+  test("çelişki yoksa ya da kayıtta tip yoksa müşterinin sözü geçerli", () => {
+    assert.deepEqual(reconcileSegment({ crm: "founder", said: "founder" }, tiers), { accepted: true });
+    assert.deepEqual(reconcileSegment({ said: "student" }, tiers), { accepted: true });
+    assert.deepEqual(reconcileSegment({ crm: "founder" }, tiers), { accepted: true });
+  });
+
+  test("kurucu 'öğrenciyim' derse Student Pass ancak organizatör onaylarsa satılır", () => {
+    const status = (eligibility?: Record<string, string>) => {
+      const v = reconcileSegment({ crm: "founder", said: "student", eligibility }, tiers);
+      return v.accepted ? "accepted" : v.status;
+    };
+    assert.deepEqual(
+      [status(), status({ pass_student: "requested" }), status({ pass_student: "rejected" }), status({ pass_student: "approved" })],
+      ["needs_approval", "pending", "rejected", "accepted"],
+    );
+  });
+
+  test("onay gerektirmeyen daha ucuz bilete söz üzerine geçilmez; ayar 'customer' ise geçilir", () => {
+    const v = reconcileSegment({ crm: "founder", said: "operator" }, tiers);
+    assert.equal(!v.accepted && v.status, "profile_decides");
+    assert.deepEqual(reconcileSegment({ crm: "founder", said: "operator" }, tiers, "customer"), { accepted: true });
   });
 });

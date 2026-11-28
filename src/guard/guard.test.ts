@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import type { Quote } from "../types.ts";
 import { checkClaims } from "./claims.ts";
 import { detectStopRequest } from "./consent.ts";
-import { checkDraft } from "./index.ts";
+import { checkDraft, checkTicket } from "./index.ts";
 import { checkNumbers, findMoney, findPercents, parseAmount } from "./numbers.ts";
 import { checkOrder, evidenceInMessage, type OrderRequest } from "./order.ts";
 import { stripQuoted } from "./quoted.ts";
@@ -322,5 +322,26 @@ describe("tek kapı", () => {
     assert.equal(price.ok === false && price.rule, "price_only_from_quote");
     const claim = checkDraft({ channel: "email", text: "Yatırımcı görüşmesi garantili." }, open, allowed);
     assert.equal(claim.ok === false && claim.rule, "no_guarantee");
+  });
+});
+
+describe("doğru bilet denetimi", () => {
+  const names = ["Founder Pass", "Investor Pass", "Community Pass", "Student Pass"];
+  const ok = (text: string, ctx: Parameters<typeof checkTicket>[1]) => checkTicket(text, ctx).ok;
+
+  test("teklif mesajında yalnızca teklifteki bilet geçebilir", () => {
+    const ctx = { names, own: "Founder Pass", offering: true, offered: "Founder Pass" };
+    assert.equal(ok("1 adet Founder Pass: $231.20. Onaylıyor musunuz?", ctx), true);
+    assert.equal(ok("Student Pass $89; onaylıyor musunuz?", ctx), false);
+    assert.equal(ok("Founder Pass $231.20, isterseniz Student Pass de var.", ctx), false);
+  });
+
+  test("diğer mesajlarda müşterinin bileti anılmadan başka bilet önerilemez", () => {
+    const ctx = { names, own: "Founder Pass", offering: false };
+    assert.equal(ok("Size Student Pass uygun olur, $89.", ctx), false);
+    assert.equal(ok("Student Pass öğrenciler için; size uygun bilet Founder Pass.", ctx), true);
+    assert.equal(ok("Etkinlik 15-16 Mayıs'ta İstanbul'da.", ctx), true);
+    assert.equal(ok("Student Pass için başvurunuzu ilettim.", { ...ctx, related: ["Student Pass"] }), true);
+    assert.equal(ok("Student Pass $89.", { names, offering: false }), true, "tip bilinmiyorsa denetlenecek bir şey yok");
   });
 });

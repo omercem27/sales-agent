@@ -15,6 +15,11 @@ export type OrderRequest = {
   understanding: Pick<Understanding, "purchase" | "refersToQuote" | "evidence" | "requests" | "conditions">;
   /** İkinci, dar model kontrolünün sonucu ("yes_check"). */
   yesVerified: boolean;
+  /**
+   * Müşterinin tipine uygun biletin kimliği. Verilirse teklif bu bilet için olmalıdır: teklif alındıktan
+   * sonra müşterinin tipi değiştiyse (ya da yanlış biletle teklif çıktıysa) o teklifle sipariş açılmaz.
+   */
+  expectedTicket?: string;
 };
 
 const fail = (detail: string): GuardResult => ({ ok: false, rule: "order_needs_verified_yes", detail });
@@ -41,6 +46,13 @@ export function checkOrder(request: OrderRequest): GuardResult {
   if (!quote) return fail("Geçerli bir teklif yok");
   if (quote.leadId !== lead.id) return fail("Teklif başka bir müşteriye ait");
   if (quote.status !== "active") return fail("Teklifin süresi dolmuş");
+  if (request.expectedTicket !== undefined && quote.ticketType !== request.expectedTicket) {
+    return {
+      ok: false,
+      rule: "order_ticket_matches_customer",
+      detail: `Teklif ${quote.ticketType} için, müşterinin tipine uygun bilet ${request.expectedTicket}`,
+    };
+  }
   if (understanding.purchase !== "explicit_yes") return fail("Müşteri net evet demedi");
   if (understanding.refersToQuote !== "this_quote") return fail("Evetin bu teklif için olduğu belli değil");
 

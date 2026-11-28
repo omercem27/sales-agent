@@ -72,6 +72,13 @@ export type Lead = {
   fatigue: "normal" | "high";
   consent: Record<Channel, boolean>;
   preferredChannel?: Channel;
+  /**
+   * Müşterinin söylediği ama CRM kaydıyla çelişen ve (henüz) geçerli sayılmayan tip. Bilet bu tipe göre
+   * SEÇİLMEZ; organizatör onaylarsa `facts.segment` olur. Bkz. catalog.ts `reconcileSegment`.
+   */
+  claimedSegment?: Segment;
+  /** Müşterinin son anlaşılır mesajında yazdığı dil. Bizim başlattığımız mesajlar (takip, teklif, onay sonucu) bu dilde yazılır. */
+  language?: "tr" | "en" | "mixed";
   cadence: "normal" | "halved";
   /** Bu günden önce biz yazmayız. Kurallar bu tarihi ileri alabilir, geri alamaz. */
   notBefore?: number;
@@ -121,7 +128,7 @@ export type Understanding = {
   language: "tr" | "en" | "mixed";
   facts: Partial<Facts>;
   /** Mesajdan birebir alıntı; kod doğrular. */
-  evidence: { purchase?: string; contact?: string };
+  evidence: { purchase?: string; contact?: string; segment?: string };
 };
 
 /** Sunucudan gelen teklif. Bütün tutarları sunucu hesaplar. */

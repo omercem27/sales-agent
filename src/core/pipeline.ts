@@ -11,7 +11,7 @@
 
 import type { Brain, ComposeInput } from "../brain/brain.ts";
 import { NEUTRAL_UNDERSTANDING, templateFor } from "../brain/brain.ts";
-import { type Campaign, planOffer, type Tier } from "../brain/catalog.ts";
+import { type Campaign, planOffer, reconcileSegment, type SegmentConflictMode, type Tier, tierFor } from "../brain/catalog.ts";
 import { applyLimits, decide, type LimitedDecision, type Policy } from "../brain/policy.ts";
 import {
   absorb,
@@ -23,8 +23,9 @@ import {
   quantityOf,
   segmentOf,
   withObligations,
+  languageOf,
 } from "../brain/state.ts";
-import { checkDraft, checkOrder, detectStopRequest, stripQuoted } from "../guard/index.ts";
+import { checkDraft, checkOrder, detectStopRequest, stripQuoted, type TicketContext } from "../guard/index.ts";
 import type { AllowedNumbers } from "../guard/numbers.ts";
 import type { Channel, Lead, Quote, Understanding } from "../types.ts";
 import { type ApiEvent, type CallDisposition, CONSENT_CODES, type Failure, type MessageChannel, type SalesApi } from "./api.ts";
@@ -65,6 +66,8 @@ type Trigger = {
   inCall?: boolean;
   /** İlk temas sesli yapılabiliyorsa mesajı görüşme açılışı olarak yaz. */
   preferVoice?: boolean;
+  /** Müşteriye mutlaka söylenmesi gereken durum cümleleri (ör. istediği bilet türüne geçilemediği). */
+  situation?: string[];
   /** Tablonun kararı yerine bu aksiyon uygulanır (ör. uygunluk onayı gelince teklif). */
   force?: { action: string; ruleId: string; ruleName: string; situation: string[] };
 };
@@ -107,7 +110,8 @@ export async function handleCustomerMessage(deps: Deps, event: InboundEvent, tod
   const understanding = await understand(deps, before, event.text, ourMessages);
   store.saveUnderstanding(event.eventId, understanding);
 
-  const thought = await think(deps, absorb(before, understanding), {
+  const claim = await settleSegmentClaim(deps, absorb(before, understanding));
+  const thought = await think(deps, claim.lead, {
     today,
     event: "customer_message",
     channel: event.channel,
@@ -115,6 +119,7 @@ export async function handleCustomerMessage(deps: Deps, event: InboundEvent, tod
     understanding,
     customerText: event.text,
     ourMessages,
+    situation: claim.situation,
   });
   enqueue(deps, thought, `${before.id}:d${today}:${event.eventId}`);
   store.saveLead(await syncCrm(deps, thought.lead, understanding, `${event.eventId}`));
@@ -149,6 +154,15 @@ export async function handleSystemEvent(deps: Deps, event: ApiEvent, today: numb
   const tier = deps.catalog.tiers.find((t) => t.id === event.tierId);
   const tierName = tier?.name ?? event.tierId;
   lead = { ...lead, eligibility: { ...lead.eligibility, [event.tierId]: event.approved ? "approved" : "rejected" } };
+  // Karar, müşterinin CRM kaydından farklı söylediği tip içinse: onay gelince sözü geçerli olur,
+  // ret gelince kayıttaki tip geçerli kalır.
+  const rejected: string[] = [];
+  if (lead.claimedSegment && tierFor(lead.claimedSegment, deps.catalog.tiers)?.id === event.tierId) {
+    const { claimedSegment, ...rest } = lead;
+    lead = event.approved ? { ...rest, facts: { ...rest.facts, segment: claimedSegment } } : rest;
+    const crmTier = tierFor(lead.segment, deps.catalog.tiers);
+    if (!event.approved && crmTier) rejected.push(`Kayıtlı profilinize göre size ${crmTier.name} sunabiliyorum.`);
+  }
   store.saveLead(lead);
 
   // Müşteri bu bileti sormuştu: karar gelince ona dönülür. Onaylandıysa teklif verilir.
@@ -168,7 +182,7 @@ export async function handleSystemEvent(deps: Deps, event: ApiEvent, today: numb
           action: "answer",
           ruleId: "E002",
           ruleName: "Uygunluk reddedildi: bilgilendirme",
-          situation: [`${tierName} için uygunluk başvurunuz organizatör tarafından onaylanmadı; bu bilet için teklif veremiyorum.`],
+          situation: [`${tierName} için uygunluk başvurunuz organizatör tarafından onaylanmadı; bu bilet için teklif veremiyorum.`, ...rejected],
         },
   });
   enqueue(deps, thought, `${lead.id}:d${today}:${event.eventId}`);
@@ -199,7 +213,7 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
   const u = t.understanding;
   let lead = startLead;
   let quote = store.activeQuote(lead.id);
-  const situation = [...(t.force?.situation ?? [])];
+  const situation = [...(t.force?.situation ?? []), ...(t.situation ?? [])];
   const notes: string[] = [];
   let orderState: ComposeInput["orderState"];
 
@@ -280,7 +294,7 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
       {
         action,
         channel,
-        language: u?.language ?? "tr",
+        language: languageOf(lead, u?.language),
         lead,
         quote,
         orderState,
@@ -387,7 +401,13 @@ async function placeOrder(
     ourRecentMessages: t.ourMessages,
     understanding: t.understanding ?? NEUTRAL_UNDERSTANDING,
     yesVerified,
+    expectedTicket: tierFor(segmentOf(lead), deps.catalog.tiers)?.id,
   });
+  // Teklif, müşterinin (artık) tipine uymayan bir bilet için: o teklifle sipariş açılmaz, doğru biletle yeniden teklif alınır.
+  if (!gate.ok && gate.rule === "order_ticket_matches_customer" && quote) {
+    store.expireQuote(quote.id);
+    return { ok: false, lead: { ...lead, activeQuoteId: undefined }, fallback: "requote", situation: [], notes: [`sipariş kapısı: ${gate.detail}`], quoteGone: true };
+  }
   if (!gate.ok || !quote) {
     return {
       ok: false,
@@ -442,6 +462,12 @@ async function makeOffer(
   }
 
   const { tier } = plan;
+  // Müşteri kaydından farklı bir bilet istedi ve organizatörün kararı bekleniyor: karar gelmeden
+  // ne o bilet ne kayıttaki bilet için teklif çıkarılır (hangisi doğruysa o satılacak).
+  const claimedTier = tierFor(lead.claimedSegment, catalog.tiers);
+  if (claimedTier && claimedTier.id !== tier.id && lead.eligibility?.[claimedTier.id] === "requested") {
+    return refuse("acknowledge", [`${claimedTier.name} için uygunluk başvurunuz değerlendiriliyor; sonuç gelince size yazacağım.`], "istenen bilet için uygunluk bekleniyor");
+  }
   const eligibility = lead.eligibility?.[tier.id];
   if (eligibility === "rejected") {
     return refuse("answer", [`${tier.name} için uygunluk başvurunuz onaylanmadı; bu bilet için teklif veremiyorum.`], "uygunluk reddedilmiş");
@@ -467,6 +493,10 @@ async function makeOffer(
   }
 
   const quote: Quote = { ...result.quote, tierName: result.quote.tierName ?? tier.name, quantity: result.quote.quantity ?? quantity };
+  // Sunucu istediğimizden farklı bir bilet için teklif döndürdüyse müşteriye sunulmaz.
+  if (quote.ticketType !== tier.id) {
+    return { ok: false, lead: { ...lead, needsReview: true }, fallback: "wait", situation: [], notes: [`teklif: ${tier.id} istendi, ${quote.ticketType} döndü`] };
+  }
   store.saveQuote(quote, today);
   return { ok: true, lead: { ...lead, activeQuoteId: quote.id }, quote, notes: [] };
 }
@@ -481,13 +511,91 @@ function allowedNumbers(deps: Deps, quote: Quote | undefined): AllowedNumbers {
   return { amounts, percents: deps.catalog.campaigns.filter((c) => c.kind === "percent").map((c) => c.value) };
 }
 
+/** Teklif, onay isteği ve sipariş teyidi: bu mesajlarda yalnızca teklifteki bilet geçebilir. */
+const OFFERING = ["quote_and_offer", "requote", "ask_confirmation", "confirm_order"];
+
+/** Mesajdaki bilet adlarının denetlenmesi için bağlam: müşterinin bileti, gündemindeki diğer biletler, teklif. */
+function ticketContext(deps: Deps, input: ComposeInput): TicketContext {
+  const { tiers } = deps.catalog;
+  const { lead, quote } = input;
+  const related = [
+    tierFor(lead.claimedSegment, tiers)?.name,
+    ...Object.keys(lead.eligibility ?? {}).map((id) => tiers.find((t) => t.id === id)?.name),
+  ].filter((name): name is string => name !== undefined);
+  return {
+    names: tiers.map((t) => t.name),
+    own: tierFor(segmentOf(lead), tiers)?.name,
+    related,
+    offering: OFFERING.includes(input.action) && quote !== undefined,
+    offered: quote?.tierName,
+  };
+}
+
+/**
+ * CRM kaydındaki tip ile müşterinin az önce söylediği tip çelişiyorsa hangisinin geçerli olduğuna karar verir
+ * (policy/rules.yaml: ticketing.on_segment_conflict). Geçerli sayılmayan söz bilet seçimine girmez;
+ * organizatör onayı gerektiren bir bilet içinse başvurusu yapılır, değilse CRM'e not düşülür.
+ */
+async function settleSegmentClaim(deps: Deps, lead: Lead): Promise<{ lead: Lead; situation: string[] }> {
+  const said = lead.facts.segment;
+  const mode = ((deps.policy.raw.ticketing as { on_segment_conflict?: SegmentConflictMode } | undefined)?.on_segment_conflict ??
+    "crm_unless_approved") as SegmentConflictMode;
+  const verdict = reconcileSegment({ crm: lead.segment, said, eligibility: lead.eligibility }, deps.catalog.tiers, mode);
+  if (verdict.accepted || !said) return { lead, situation: [] };
+
+  const { segment: _claimed, ...facts } = lead.facts;
+  let next: Lead = { ...lead, facts, claimedSegment: said };
+  const crmName = verdict.crmTier?.name ?? "kayıtlı bilet";
+  const saidName = verdict.saidTier?.name ?? said;
+
+  switch (verdict.status) {
+    case "needs_approval": {
+      const tierId = verdict.saidTier!.id;
+      await deps.api.requestEligibility({ leadId: lead.id, tierId, idempotencyKey: `${lead.id}:eligibility:${tierId}` });
+      next = { ...next, eligibility: { ...next.eligibility, [tierId]: "requested" } };
+      return {
+        lead: next,
+        situation: [
+          `Kaydınıza göre size uygun bilet ${crmName}. ${saidName} organizatör onayı gerektiriyor; uygunluk başvurunuzu ilettim, sonuç gelince size yazacağım. Onay gelmeden bilet türünü değiştiremiyorum.`,
+        ],
+      };
+    }
+    case "pending":
+      return { lead: next, situation: [`${saidName} için uygunluk başvurunuz değerlendiriliyor; sonuç gelmeden bilet türünü değiştiremiyorum.`] };
+    case "rejected":
+      return { lead: next, situation: [`${saidName} için uygunluk başvurunuz onaylanmadı; kayıtlı profilinize göre size ${crmName} sunabiliyorum.`] };
+    case "profile_decides": {
+      let noted = false;
+      try {
+        await deps.api.logActivity({
+          leadId: lead.id,
+          type: "follow_up_task",
+          summary: `Müşteri tipini "${said}" olarak bildirdi; CRM kaydında "${lead.segment}". Bilet kayda göre seçildi (${crmName}). Kayıt güncellenmeli mi kontrol edilsin.`,
+          idempotencyKey: `${lead.id}:segment-claim:${said}`,
+        });
+        noted = true;
+      } catch {
+        // Not düşülemedi: satış akışı sürer, müşteriye "ilettim" denmez.
+      }
+      return {
+        lead: { ...next, needsReview: true },
+        situation: [
+          `Bilet türü kayıtlı profilinize göre belirleniyor; kaydınıza göre size ${crmName} sunabiliyorum, ${saidName} sunamıyorum.` +
+            (noted ? " Söylediğinizi organizatöre not olarak ilettim." : ""),
+        ],
+      };
+    }
+  }
+}
+
 /**
  * Mesajı yazdırır ve denetler. Geçemezse bir kere yeniden yazdırır; yine geçemezse güvenli şablona düşer.
  * Şablon da geçemezse (olmamalı) `null` döner ve mesaj gönderilmez.
  */
 async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): Promise<string | null> {
   const allowed = allowedNumbers(deps, input.quote);
-  const check = (text: string) => checkDraft({ channel: input.channel, text }, input.lead, allowed);
+  const tickets = ticketContext(deps, input);
+  const check = (text: string) => checkDraft({ channel: input.channel, text }, input.lead, allowed, tickets);
 
   let text = await deps.brain.compose(input);
   let result = check(text);
@@ -545,7 +653,8 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
     store.addCallTurn({ key: `${callId}:c${turn + 1}`, leadId: lead.id, day: today, from: "customer", text: reply.customerText });
     const ourMessages = store.ourRecentMessages(lead.id);
     lastUnderstanding = await understand(deps, lead, reply.customerText, ourMessages);
-    const thought = await think(deps, absorb(lead, lastUnderstanding), {
+    const claim = await settleSegmentClaim(deps, absorb(lead, lastUnderstanding));
+    const thought = await think(deps, claim.lead, {
       today,
       event: "customer_message",
       channel: "voice",
@@ -554,6 +663,7 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
       customerText: reply.customerText,
       ourMessages,
       inCall: true,
+      situation: claim.situation,
     });
     lead = thought.lead;
     // Söylenecek bir şey yoksa (bekle, kanal kapandı) görüşme uzatılmaz.

@@ -26,13 +26,15 @@ Sana şunlar verilir: bizim son mesajımız, geçerli bir teklif olup olmadığ�
 
 ## purchase: satın almaya ne kadar yakın
 
-- explicit_yes: müşteri, önüne konmuş BELİRLİ BİR TEKLİFİ açıkça kabul ediyor. "Onaylıyorum", "ayır", "alıyorum", "evet" (teklifi onaylıyor musunuz sorusuna). Geçerli teklif yoksa bu değeri kullanma.
-- conditional_yes: kabul ediyor ama bir şarta bağlıyor. "Ortağım onaylarsa olur", "fiyat düşerse alırım".
-- leaning_yes: olumlu ama kabul değil. "İlgimi çekti", "katılmak isterim", "güzelmiş".
+- explicit_yes: müşteri, önüne konmuş BELİRLİ BİR TEKLİFİ açıkça kabul ediyor. "Onaylıyorum", "ayır", "alıyorum", "evet" (teklifi onaylıyor musunuz sorusuna). Geçerli teklif yoksa bu değeri kullanma. Bizim son mesajımız doğrudan teklifin onayını soruyorsa ("Bu teklifi onaylıyor musunuz?") kısa onaylar da net kabuldür: "tamam", "tmm", "ok", "olur", "evt", "👍". Aynı kelimeler başka bir soruya cevap olarak yazıldıysa kabul değildir.
+- conditional_yes: kabul ediyor ama kabulü bir şarta bağlıyor: "şu olursa", "şu şartla". "Ortağım onaylarsa olur", "fiyat düşerse alırım".
+- leaning_yes: olumlu ama kabul değil. "İlgimi çekti", "katılmak isterim", "güzelmiş". Gelmeyi planladığını söylemesi de buraya girer: "gelirim", "yalnız gelirim", "ortağımla geliriz".
 - deferred: karar vermiyor, erteliyor. "Bakacağım", "düşüneyim", "finansçımla konuşup döneyim". "Çok pahalı ama bir danışayım" da buraya girer: kabul yok, ret de yok.
 - no_signal: satın alma yönünde bir şey söylemiyor. Bilgi veriyor, soru soruyor. Soru sormak tek başına ilgi sayılmaz.
 - leaning_no: olumsuza yakın. "Pek sanmıyorum", "o gün gelmem zor". Gelmesinin önünde bir engel olduğunu söylüyorsa, engeli `conditions` alanına da yaz (tarih, seyahat, fiyat).
 - explicit_no: açıkça reddediyor. "İstemiyorum", "ilgilenmiyorum".
+
+Kabulün yanında bir soru ya da değişiklik isteği olması kabulü koşullu YAPMAZ. "Ayır, bir de indirim var mı" ya da "alalım, 3 kişi olduk" birer explicit_yes'tir: şart koşmuyor, kabul edip ayrıca bir şey söylüyor. Soruyu `questions` alanına, değişikliği `requests` alanına yaz; program değişiklik gördüğünde siparişi zaten açmaz, bu yüzden kabulü zayıflatmana gerek yok.
 
 ## refersToQuote: evet neye evet
 
@@ -55,18 +57,23 @@ price, approval (birine danışacak), dates, team_size, travel, needs_info, othe
 
 "Detay veremem", "ilgilenmiyorum" birer "yazmayın" isteği değildir. Sinirli olmak da tek başına "yazmayın" değildir.
 
-## requests: bizden şu an ne istiyor (liste, boş olabilir)
+## questions: cevap bekleyen sorular (liste, boş olabilir)
 
-- question: bilgi sorusu. "Kim düzenliyor", "ücretli mi", "neden yazdınız".
-- price: tutar soruyor ya da pazarlık ediyor. "Kaç para", "indirim var mı".
-- change: teklifin ya da bildiğimiz bir bilginin değişmesini istiyor. "Danışmanım da gelecek", "hafta sonu yerine hafta içi". Bu değeri kaçırma: kaçarsa müşterinin artık istemediği teklifle sipariş açılır.
-- callback: aranmak istiyor.
+Müşterinin cevap bekleyen her sorusunu, anlaşılır tam bir cümle olarak `text` alanına yaz. Yazım hatalarını düzelt, anlamı değiştirme. Soru işareti olmasa da soru sorudur: "neden bu kadar tuttu", "cumartesi de var mı", "hani indirim vardı" cevap bekler. Her soruyu bir kere yaz; aynı şeyi iki ayrı soru gibi bölme.
+
+Her soruya tek bir `kind` ver:
+
+- price: kendi ödeyeceği tutarı soruyor ya da indirim, pazarlık istiyor. "Kaç para", "bana ne kadara gelir", "indirim var mı", "biraz düşer mi". Program bu türü görünce müşteriye teklif çıkarır.
 - privacy: bilgisini nereden bulduğumuzu soruyor. "Mailimi nereden buldunuz", "numaramı kim verdi". Bu bir sorudur, "yazmayın" isteği değildir: `contact` alanını yalnızca bu yüzden değiştirme.
-- other.
+- info: geri kalan her soru. "Kim düzenliyor", "neden yazdınız", "nerede olacak". Etkinliğin ücretli olup olmadığını sormak ("ücretli mi", "free mi") ve bir tutarın nedenini sormak ("neden 1000 oldu") da info'dur: tutar istemiyor, bilgi istiyor.
 
-## questions
+## requests: soru dışındaki istekler (liste, çoğu mesajda boş)
 
-Müşterinin cevap bekleyen her sorusunu, anlaşılır tam bir cümle olarak yaz. Yazım hatalarını düzelt, anlamı değiştirme. Soru yoksa boş liste. Soru işareti olmasa da soru sorudur: "neden bu kadar tuttu", "cumartesi de var mı", "hani indirim vardı" cevap bekler. Her soruyu bir kere yaz; aynı şeyi iki ayrı soru gibi bölme.
+Sorular buraya yazılmaz; onların yeri `questions`.
+
+- change: önündeki TEKLİFİN değişmesini istiyor: kişi sayısı, bilet tipi. "Danışmanım da gelecek", "3 kişi olduk", "öğrenci bileti olsun". Geçerli bir teklif varken bu değeri kaçırma: kaçarsa müşterinin artık istemediği teklifle sipariş açılır. Geçerli teklif yoksa change yazma: müşterinin verdiği yeni bilgi (hangi gün gelebildiği, kaç kişi oldukları) bir değişiklik değil, bir bilgidir ve `facts` alanına yazılır. Fiyata itiraz etmek ya da ertelemek de değişiklik değildir.
+- callback: aranmak istiyor.
+- other: bunların dışında, bizden bir şey yapmamızı istiyor.
 
 ## declinedInfo
 
@@ -78,7 +85,7 @@ positive, neutral, irritated. Küfür, sitem, "rahat bırakın" tonu irritated.
 
 ## language
 
-tr, en ya da mixed. Müşterinin yazdığı dil; alıntıladığı bizim mesajımız sayılmaz.
+tr, en ya da mixed. Müşterinin yazdığı dil; alıntıladığı bizim mesajımız sayılmaz. Bir dilde yazıp araya başka dilden kelime, kısaltma ya da cümle katıyorsa mixed: "mon tue gelebilirim", "etkinlik free mi", "beni dürtün i can forget". Yalnızca özel isim (şehir, şirket, ürün adı) geçmesi dili karıştırmaz.
 
 ## facts: mesajdan öğrenilen bilgiler
 
@@ -86,7 +93,7 @@ Yalnızca müşterinin BU mesajda söylediğini yaz. Söylemediğini tahmin etme
 
 - segment: müşterinin KENDİ SÖYLEDİĞİ tipi: founder (kurucu, girişimci, startup ekibi), investor (melek yatırımcı, VC, LP), operator (bir şirkette çalışan profesyonel), student (öğrenci). Yalnızca açıkça söylediyse yaz ("kurucuyum", "I'm an angel investor", "öğrenciyim"). İsminden, yaşından, şehrinden ya da üslubundan çıkarım YAPMA; söylemediyse null bırak.
 - budgetUsd: söylediği bütçe, dolar olarak. "300 dolarım var" = 300. Para birimi dolar değilse ya da belirsizse null bırak.
-- teamSize: kendisi dahil kaç bilet istediği. "Tek gelirim" = 1. "Ortağımla" = 2. Koşula bağladıysa ("ücretliyse tek gelirim") etkinliğin ücretli olduğunu bildiğin için koşulu çöz.
+- teamSize: kendisi dahil kaç bilet istediği. "Tek gelirim" = 1. "Ortağımla" = 2. Etkinlik ücretlidir; müşteri sayıyı buna bağladıysa koşulu sen çöz ve sayıyı yaz: "ücretliyse yalnız gelirim" = 1, "bedavaysa ekibi de getiririm" için ekip gelmiyor demektir, 1 yaz. Sayıyı yalnızca müşteri bu mesajda kaç kişi geleceğinden söz ettiyse yaz. Hiç söz etmediyse null bırak; "beni arayın" ya da "bana uyar" demesi tek geleceği anlamına gelmez, ve yanlış yazılan 1 daha önce öğrendiğimiz sayının üstüne yazılır.
 - availableDays: etkinlik cumartesi ve pazar. Müşteri yalnızca bir gün gelebileceğini söylediyse o günü yaz (sat ya da sun); söylemediyse null bırak.
 - wantsBooth: stand açmak istediğini ya da istemediğini söylediyse.
 - needs: aradığı şey. "Stajyer arıyoruz" = ["stajyer"].
@@ -96,6 +103,7 @@ Yalnızca müşterinin BU mesajda söylediğini yaz. Söylemediğini tahmin etme
 
 - purchase: `purchase` alanına explicit_yes ya da conditional_yes yazdıysan, bunu dayandırdığın cümleyi müşterinin mesajından HARFİ HARFİNE kopyala. Düzeltme yapma, çevirme. Program bu alıntıyı mesajda arar; bulamazsa kararını geçersiz sayar.
 - contact: `contact` alanına no_request dışında bir şey yazdıysan, dayandığın cümleyi aynı şekilde kopyala.
+- segment: `facts.segment` alanını doldurduysan, müşterinin tipini söylediği sözü aynı şekilde kopyala ("ogrenciyim ben", "i'm an angel investor"). Program bu alıntıyı mesajda bulamazsa tipi kayda almaz. Müşterinin tipi hangi biletin satılacağını belirler; yanlış tip yanlış bilet demektir, o yüzden kopyalayacak açık bir söz yoksa segment'i null bırak.
 
 # Örnekler
 
@@ -106,7 +114,7 @@ Neden: "olur" bir kabul ama şarta bağlı. "Akşam" bir süre isteği değil, n
 
 Bizim son mesajımız: "Yarın sizi arayabilir miyim?" · Teklif: geçerli
 Müşteri: "tamam"
-→ purchase: no_signal · refersToQuote: not_about_purchase · requests: []
+→ purchase: no_signal · refersToQuote: not_about_purchase · requests: [] · questions: []
 Neden: "tamam" aramaya tamam, teklife değil.
 
 Bizim son mesajımız: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?" · Teklif: geçerli
@@ -116,7 +124,7 @@ Neden: kabul ediyor ama kişi sayısı değişti; teklif artık istediği şey d
 
 Bizim son mesajımız: "Size uygun bilet seçeneğini paylaşmamı ister misiniz?" · Teklif: yok
 Müşteri: "valla çok isterim gelmeyi, bi startup kurduk geçen sene"
-→ purchase: leaning_yes · refersToQuote: unclear · facts.segment: founder · evidence.purchase: null
+→ purchase: leaning_yes · refersToQuote: unclear · facts.segment: founder · evidence.purchase: null · evidence.segment: "bi startup kurduk"
 Neden: teklif yokken "isterim" bir kabul değil, olumlu sinyaldir.
 
 Bizim son mesajımız: "Size doğru bileti önerebilmem için: etkinliğe hangi rolde katılmayı düşünüyorsunuz?" · Teklif: yok
@@ -135,5 +143,15 @@ Neden: ret yok, kabul yok; erteliyor ve süre veriyor.
 Bizim son mesajımız: "Merhaba, Girişimciler Global Connect 2027 ekibinden yazıyorum. Size uygun bilet seçeneğini paylaşmamı ister misiniz?" · Teklif: yok
 Müşteri: "> Merhaba, Global Connect ekibinden yazıyorum.
 bu ne için tam olarak?"
-→ purchase: no_signal · requests: [question] · questions: ["Bu etkinlik tam olarak ne için?"]
+→ purchase: no_signal · requests: [] · questions: [{text: "Bu etkinlik tam olarak ne için?", kind: info}]
 Neden: ">" ile başlayan satır bizim mesajımızın alıntısı; müşterinin sözü değil.
+
+Bizim son mesajımız: "2 adet Community Pass: $338. Bu teklifi onaylıyor musunuz?" · Teklif: geçerli
+Müşteri: "onayliyorum. grup indirimi yok mu bu arada, bir de otopark var mi"
+→ purchase: explicit_yes · refersToQuote: this_quote · requests: [] · questions: [{text: "Grup indirimi yok mu?", kind: price}, {text: "Otopark var mı?", kind: info}] · evidence.purchase: "onayliyorum"
+Neden: kabul ediyor ve ayrıca iki soru soruyor; soru sormak kabulü koşullu yapmaz. Her soru bir kere, tek türle yazılır.
+
+Bizim son mesajımız: "Etkinliğe kaç kişi katılmayı düşünüyorsunuz?" · Teklif: yok
+Müşteri: "bedavaysa ekibi de getiririm yoksa yalniz gelirim. is it paid?"
+→ purchase: leaning_yes · requests: [] · questions: [{text: "Etkinlik ücretli mi?", kind: info}] · language: mixed · facts.teamSize: 1
+Neden: gelmeyi planlıyor ama teklif yok. Etkinlik ücretli, o yüzden koşul çözülür: yalnız geliyor. Teklif olmadığı için kişi sayısı bir değişiklik değil, bilgidir.

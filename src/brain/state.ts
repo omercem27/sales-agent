@@ -68,6 +68,20 @@ export function initialFromCrm(crmStage: string | undefined): Pick<Lead, "stage"
   }
 }
 
+/**
+ * Müşteriye hangi dilde yazılacağı: konuşmada kullandığı dil; henüz yazmadıysa CRM'deki dil bilgisi;
+ * o da yoksa Türkçe. Müşteri mesajı olmayan adımlarda da (takip, uygunluk sonucu, teklif) aynı dil sürer.
+ */
+export function languageOf(lead: Pick<Lead, "language" | "crm">, lastMessage?: "tr" | "en" | "mixed"): "tr" | "en" | "mixed" {
+  if (lead.language) return lead.language;
+  // Henüz anlaşılır bir mesajı yok; elimizdeki tek ipucu son (belirsiz) mesajının dili.
+  if (lastMessage) return lastMessage;
+  const entries = Object.entries(lead.crm ?? {}).filter(([key]) => /lang/i.test(key));
+  const value = (entries.find(([key]) => /prefer/i.test(key)) ?? entries[0])?.[1] ?? "";
+  if (/t[uü]rk|\btr\b/i.test(value)) return "tr";
+  return /engl|ingiliz|\ben\b/i.test(value) ? "en" : "tr";
+}
+
 export type Context = {
   /** Sunucunun bildirdiği gün numarası (1'den başlar). */
   today: number;
@@ -174,6 +188,8 @@ export function absorb(lead: Lead, u: Understanding): Lead {
     clarifyAsked: u.quality === "clear" ? false : lead.clarifyAsked,
     engaged,
     guarded: lead.guarded || u.declinedInfo === true,
+    // Tek kelimelik ya da anlaşılmayan mesajın dili güvenilmez; yalnızca anlaşılır mesaj dili değiştirir.
+    ...(u.quality === "clear" ? { language: u.language } : {}),
     // Müşteri sakin bir mesajla geri döndüyse yorgunluk kalkar. Sinirli mesajda R108 yeniden işaretler.
     fatigue: u.quality === "clear" && u.tone !== "irritated" ? "normal" : lead.fatigue,
   };

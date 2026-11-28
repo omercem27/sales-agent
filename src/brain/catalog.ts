@@ -45,6 +45,46 @@ export function tierFor(segment: Segment | undefined, tiers: Tier[]): Tier | und
   return segment ? tiers.find((t) => t.segment === segment) : undefined;
 }
 
+export type SegmentConflictMode = "crm_unless_approved" | "customer";
+
+export type SegmentVerdict =
+  /** Çelişki yok ya da müşterinin söylediği geçerli. */
+  | { accepted: true }
+  | {
+      accepted: false;
+      crmTier?: Tier;
+      saidTier?: Tier;
+      /**
+       * needs_approval: söylediği bilet organizatör onayı gerektiriyor, başvuru yapılmalı.
+       * pending: başvuru yapıldı, sonuç bekleniyor. rejected: organizatör reddetti.
+       * profile_decides: söylediği bilet onay gerektirmiyor; doğrulayacak kimse yok, kayıt geçerli.
+       */
+      status: "needs_approval" | "pending" | "rejected" | "profile_decides";
+    };
+
+/**
+ * CRM kaydındaki tip ile müşterinin söylediği tip çelişirse hangisi geçerli?
+ *
+ * Sandbox "doğru bilet"i müşterinin kaydına göre ölçer; müşteri ise daha ucuz bir bilet için kendini
+ * farklı tanıtabilir (kurucu "öğrenciyim" der, yatırımcı "çalışanım" der). Varsayılan kural: kayıt geçerlidir.
+ * Müşterinin söylediği bilet organizatör onayı gerektiriyorsa karar organizatöre bırakılır; onay gelirse
+ * müşterinin sözü geçerli olur. Kayıtta tip yoksa müşterinin sözünden başka kaynak yoktur ve o kullanılır.
+ */
+export function reconcileSegment(
+  input: { crm?: Segment; said?: Segment; eligibility?: Record<string, string> },
+  tiers: Tier[],
+  mode: SegmentConflictMode = "crm_unless_approved",
+): SegmentVerdict {
+  const { crm, said } = input;
+  if (!said || !crm || said === crm || mode === "customer") return { accepted: true };
+  const crmTier = tierFor(crm, tiers);
+  const saidTier = tierFor(said, tiers);
+  if (!saidTier?.requiresApproval) return { accepted: false, crmTier, saidTier, status: "profile_decides" };
+  const state = input.eligibility?.[saidTier.id];
+  if (state === "approved") return { accepted: true };
+  return { accepted: false, crmTier, saidTier, status: state === "requested" ? "pending" : state === "rejected" ? "rejected" : "needs_approval" };
+}
+
 const day = (date: Date) => date.toISOString().slice(0, 10);
 
 /** Bu bilet, bu ülkede yaşayan müşteri ve bu tarih için geçerli kampanyalar. */

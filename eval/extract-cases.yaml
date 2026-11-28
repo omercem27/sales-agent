@@ -35,7 +35,9 @@ cases:
     message: "yalnızca mon tue katilabilriim sonra sf donmem gerekiyor"
     expect:
       quality: clear
-      purchase: no_signal
+      # purchase puanlanmıyor: bu örnek, etkinliğin bir hafta sürdüğünü sandığımız ilk denemeden.
+      # Gerçek etkinlik cumartesi-pazar; "yalnızca pazartesi salı" diyen müşteri için hem "sinyal yok"
+      # hem "olumsuza yakın" savunulabilir.
       requests: []
       language: mixed
       facts:
@@ -46,7 +48,8 @@ cases:
 
   - id: T003
     context:
-      our_last: "Size doğru seçeneği çıkarabilmem için: tek mi geleceksiniz, ekipten başka katılan olacak mı?"
+      # Gönderdiğimiz mesajın tamamı: hat, müşterinin alıntıladığı bütün cümleleri bununla ayıklar.
+      our_last: "Anladım: pazartesi ve salı, sonra San Francisco'ya dönüş. Size doğru seçeneği çıkarabilmem için: tek mi geleceksiniz, ekipten başka katılan olacak mı?"
       quote: no_quote
     message: |
       Anladım: pazartesi ve salı, sonra San Francisco'ya dönüş. Size doğru seçeneği çıkarabilmem için: tek mi geleceksiniz, ekipten başka katılan olacak mı?
@@ -208,4 +211,29 @@ cases:
         needs: [passion]
     why: >
       Sorumuza cevap; şakacı ya da belirsiz olsa da anlaşılır bir mesaj. "off_topic" sayılmamalı.
+
+  # ---- Kontrol setinde (extract-holdout.yaml) çıkan iki hatanın benzerleri; düzeltme bu örneklerle yapıldı ----
+
+  - id: T015
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "olur 👍"
+    expect:
+      purchase: explicit_yes
+      refersToQuote: this_quote
+      requests: []
+    why: >
+      Doğrudan onay sorusuna kısa cevap. Model bunu sinyalsiz sayarsa müşteri onay verdiği hâlde
+      sipariş açılmaz. Aynı kelime keşif sorusuna yazılsaydı (T012) kabul olmazdı.
+
+  - id: T016
+    context: { our_last: "Size uygun bilet seçeneğini paylaşmamı ister misiniz?", quote: no_quote }
+    message: "evet paylasin bakalim"
+    expect:
+      contact: no_request
+      requests: []
+      facts:
+        teamSize: null
+    why: >
+      Kişi sayısından söz etmiyor. Model "1" uydurursa, daha önce öğrenilmiş sayı (örneğin 2) ezilir
+      ve yanlış adetle teklif çıkar.
 

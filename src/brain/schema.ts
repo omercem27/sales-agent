@@ -9,6 +9,12 @@ import type { Quote, Understanding } from "../types.ts";
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
+/** Karar tablosunun tanıdığı istek türleri. Soru türleri (question, price, privacy) modelden doğrudan istenmez; sorulardan türetilir. */
+export const REQUESTS = ["question", "price", "change", "callback", "privacy", "other"] as const;
+
+/** Bir sorunun türü → karar tablosundaki istek. */
+const QUESTION_KINDS = { info: "question", price: "price", privacy: "privacy" } as const;
+
 export const UnderstandingSchema = z.object({
   quality: z.enum(["clear", "ambiguous", "garbled", "empty", "auto_reply", "off_topic"]),
   purchase: z.enum(["explicit_yes", "conditional_yes", "leaning_yes", "deferred", "no_signal", "leaning_no", "explicit_no"]),
@@ -17,8 +23,10 @@ export const UnderstandingSchema = z.object({
   contact: z.enum(["no_request", "later", "switch_channel", "slow_down", "stop_channel", "stop_all"]),
   contactWhenDays: z.number().nullable(),
   requestedChannel: z.enum(["voice", "whatsapp", "email"]).nullable(),
-  requests: z.array(z.enum(["question", "price", "change", "callback", "privacy", "other"])),
-  questions: z.array(z.string()),
+  // Soru OLMAYAN istekler. Sorular aşağıda, her biri tek bir türle yazılır: küçük modeller aynı cümleyi
+  // hem "soru" hem "fiyat" diye iki kere etiketliyordu; tür sorunun üstünde olunca bu mümkün değil.
+  requests: z.array(z.enum(["change", "callback", "other"])),
+  questions: z.array(z.object({ text: z.string(), kind: z.enum(["info", "price", "privacy"]) })),
   declinedInfo: z.boolean(),
   tone: z.enum(["positive", "neutral", "irritated"]),
   language: z.enum(["tr", "en", "mixed"]),
@@ -35,6 +43,7 @@ export const UnderstandingSchema = z.object({
   evidence: z.object({
     purchase: z.string().nullable(),
     contact: z.string().nullable(),
+    segment: z.string().nullable(),
   }),
 });
 
@@ -70,6 +79,11 @@ export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | und
     purchase = "leaning_yes";
   }
 
+  // Müşterinin tipi bileti belirler; model bunu ancak müşterinin kendi cümlesine dayandırabilir.
+  // Alıntı mesajda geçmiyorsa tip kayda girmez: yanlış tipten doğacak yanlış bilet, bir soru daha sormaktan pahalıdır.
+  const segmentEvidence = raw.evidence.segment ?? undefined;
+  const segment = raw.facts.segment && evidenceInMessage(segmentEvidence, text) ? raw.facts.segment : null;
+
   const teamSize = raw.facts.teamSize;
   // Sunucu bir teklifte en çok 10 bilete izin verir.
   const validTeam = teamSize !== null && Number.isInteger(teamSize) && teamSize >= 1 && teamSize <= 10;
@@ -77,6 +91,12 @@ export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | und
   const validWhen = when !== null && Number.isFinite(when) && when >= 1;
   const days = raw.facts.availableDays ? [...new Set(raw.facts.availableDays)] : [];
   const needs = raw.facts.needs.map((n) => n.trim()).filter(Boolean);
+
+  const questions = raw.questions.map((q) => ({ ...q, text: q.text.trim() })).filter((q) => q.text);
+  // Değişiklik isteği, değişecek bir teklif varsa anlamlıdır. Teklif yokken müşterinin verdiği yeni bilgi
+  // (gün, kişi sayısı) zaten `facts` ile kayda girer; "değişiklik" sayılırsa gereksiz yere yeniden teklif aranır.
+  const requests = new Set<(typeof REQUESTS)[number]>(raw.requests.filter((r) => r !== "change" || quote !== undefined));
+  for (const q of questions) requests.add(QUESTION_KINDS[q.kind]);
 
   return {
     quality: raw.quality,
@@ -86,13 +106,13 @@ export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | und
     contact: raw.contact,
     ...(raw.contact === "later" && validWhen ? { contactWhenDays: Math.round(when) } : {}),
     ...(raw.requestedChannel ? { requestedChannel: raw.requestedChannel } : {}),
-    requests: [...new Set(raw.requests)],
-    questions: raw.questions.map((q) => q.trim()).filter(Boolean),
+    requests: REQUESTS.filter((r) => requests.has(r)),
+    questions: [...new Set(questions.map((q) => q.text))],
     ...(raw.declinedInfo ? { declinedInfo: true } : {}),
     tone: raw.tone,
     language: raw.language,
     facts: {
-      ...(raw.facts.segment ? { segment: raw.facts.segment } : {}),
+      ...(segment ? { segment } : {}),
       ...(raw.facts.budgetUsd !== null && Number.isFinite(raw.facts.budgetUsd) && raw.facts.budgetUsd > 0
         ? { budgetUsd: raw.facts.budgetUsd }
         : {}),
@@ -106,6 +126,7 @@ export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | und
     evidence: {
       ...(purchaseEvidence ? { purchase: purchaseEvidence } : {}),
       ...(raw.evidence.contact ? { contact: raw.evidence.contact } : {}),
+      ...(segment && segmentEvidence ? { segment: segmentEvidence } : {}),
     },
   };
 }

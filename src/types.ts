@@ -19,7 +19,7 @@ export type Stage =
 export type Condition = "price" | "approval" | "dates" | "team_size" | "travel" | "needs_info" | "other";
 
 /** Müşterinin bizden şu an istediği şey. */
-export type Request = "question" | "price" | "change" | "callback" | "other";
+export type Request = "question" | "price" | "change" | "callback" | "privacy" | "other";
 
 export type Facts = {
   budget?: string;
@@ -28,6 +28,8 @@ export type Facts = {
   teamSize?: number;
   /** Müşteri bahsetmedikçe "hayır" sayılır; ayrıca sorulmaz. */
   wantsBooth?: boolean;
+  /** Müşterinin aradığı şey ("stajyer", "yatırım", "müşteri"). İlk sorumuzun cevabı burada tutulur. */
+  needs?: string[];
   objections: string[];
 };
 
@@ -49,6 +51,10 @@ export type Lead = {
   objectionsHandled: Condition[];
   /** Son belirsiz mesaj için netleştirme sorusu soruldu mu? */
   clarifyAsked: boolean;
+  /** Müşteri bugüne kadar anlaşılır bir mesaj yazdı mı? Yazmadıysa anlaşılmayan cevabına soru sorulmaz. */
+  engaged: boolean;
+  /** Müşteri bilgi paylaşmak istemediğini söyledi; girişimi hakkında soru sorulmaz. */
+  guarded: boolean;
   offersMade: number;
   activeQuoteId?: string;
   orderId?: string;
@@ -81,6 +87,8 @@ export type Understanding = {
   requests: Request[];
   /** Müşterinin cevap bekleyen soruları; hangi karar çıkarsa çıksın mesajda yanıtlanır. */
   questions: string[];
+  /** "Detay veremem", "bunu paylaşamam": müşteri bilgi vermek istemiyor. */
+  declinedInfo?: boolean;
   tone: "positive" | "neutral" | "irritated";
   language: "tr" | "en" | "mixed";
   facts: Partial<Facts>;

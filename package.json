@@ -8,7 +8,8 @@
   "scripts": {
     "test": "node --test \"src/**/*.test.ts\"",
     "policy:check": "node scripts/policy-check.ts",
-    "decide": "node scripts/decide.ts"
+    "decide": "node scripts/decide.ts",
+    "trial": "node scripts/trial.ts"
   },
   "dependencies": {
     "yaml": "^2.9.1"

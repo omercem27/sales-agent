@@ -9,7 +9,7 @@ import type { Policy, PolicyDecision, State } from "./policy.ts";
 
 // Listeden tabloya girecek tek değer. Sıra, yanlış karar vermenin maliyetine göredir:
 // değişiklik isteği gözden kaçarsa yanlış sipariş açılır, o yüzden en önde.
-const REQUEST_PRIORITY: Request[] = ["change", "price", "callback", "question", "other"];
+const REQUEST_PRIORITY: Request[] = ["change", "privacy", "price", "callback", "question", "other"];
 const CONDITION_PRIORITY: Condition[] = [
   "price",
   "approval",
@@ -89,6 +89,8 @@ export function buildState(lead: Lead, ctx: Context, understanding?: Understandi
     fatigue: lead.fatigue,
     days_left: daysLeft(ctx),
     clarify_asked: lead.clarifyAsked ? "already" : "not_yet",
+    engaged: lead.engaged ? "engaged" : "not_yet",
+    openness: lead.guarded || u?.declinedInfo ? "guarded" : "open",
     // İtirazlar tür tür izlenir: tarih itirazı karşılandı diye fiyat itirazı "denendi" sayılmaz.
     objection_tried:
       condition !== "no_condition" && lead.objectionsHandled.includes(condition) ? "already" : "not_yet",
@@ -97,10 +99,13 @@ export function buildState(lead: Lead, ctx: Context, understanding?: Understandi
 
 /** Modelin anladığını kayda işler ve bilgiler tamamlandıysa aşamayı ilerletir. */
 export function absorb(lead: Lead, u: Understanding): Lead {
+  const union = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
+  const needs = union(lead.facts.needs, u.facts.needs);
   const facts: Facts = {
     ...lead.facts,
     ...u.facts,
-    objections: [...new Set([...lead.facts.objections, ...(u.facts.objections ?? [])])],
+    ...(needs.length > 0 ? { needs } : {}),
+    objections: union(lead.facts.objections, u.facts.objections),
   };
   const stage =
     (lead.stage === "new" || lead.stage === "contacted") && factsComplete(facts) ? "discovered" : lead.stage;
@@ -110,6 +115,10 @@ export function absorb(lead: Lead, u: Understanding): Lead {
     stage,
     // Anlaşılır bir mesaj geldiyse netleştirme sayacı sıfırlanır.
     clarifyAsked: u.quality === "clear" ? false : lead.clarifyAsked,
+    engaged: lead.engaged || u.quality === "clear",
+    guarded: lead.guarded || u.declinedInfo === true,
+    // Müşteri sakin bir mesajla geri döndüyse yorgunluk kalkar. Sinirli mesajda R108 yeniden işaretler.
+    fatigue: u.quality === "clear" && u.tone !== "irritated" ? "normal" : lead.fatigue,
   };
 }
 

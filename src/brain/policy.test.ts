@@ -130,6 +130,8 @@ describe("sınırlar", () => {
     today: 5,
     event: "day_tick",
     sentToday: 0,
+    repliesToday: 0,
+    sentTotal: 0,
     offersMade: 0,
     confirmationAsksForQuote: 0,
     unansweredTouches: 0,
@@ -147,8 +149,49 @@ describe("sınırlar", () => {
     assert.deepEqual(limit("wait", 5, { sentToday: 3 }), { action: "wait", sendMessage: false });
   });
 
-  test("günde bir mesaj", () => {
-    assert.equal(limit("answer", 3, { sentToday: 1 }).blockedBy, "outbound_per_lead_per_day");
+  test("günlük sınır: bizim başlattığımız mesaj engellenir", () => {
+    assert.deepEqual(limit("follow_up", 5, { sentToday: 1 }), {
+      action: "wait",
+      sendMessage: false,
+      blockedBy: "outbound_per_lead_per_day",
+    });
+  });
+
+  test("günlük sınıra takılan cevap kaybolmaz, ertesi güne kalır", () => {
+    assert.deepEqual(limit("answer", 3, { sentToday: 1, event: "customer_message" }), {
+      action: "wait",
+      sendMessage: false,
+      blockedBy: "outbound_per_lead_per_day",
+      retryNextDay: true,
+    });
+  });
+
+  test("API izin veriyorsa cevaplar günlük sınıra takılmaz (tek ayar)", () => {
+    const relaxed = { ...policy, limits: { ...policy.limits, replies_exempt_from_daily_cap: true } };
+    const reply = (counters: Partial<Counters>) =>
+      applyLimits(relaxed, { action: "answer", layer: 3 }, { ...base, event: "customer_message", ...counters });
+    assert.equal(reply({ sentToday: 1 }).sendMessage, true);
+    assert.equal(reply({ sentToday: 3, repliesToday: 2 }).sendMessage, true);
+    assert.equal(reply({ sentToday: 4, repliesToday: 3 }).retryNextDay, true, "cevapların da bir üst sınırı var");
+    // Bizim başlattığımız mesajlar bu ayardan etkilenmez.
+    assert.equal(
+      applyLimits(relaxed, { action: "follow_up", layer: 5 }, { ...base, sentToday: 1 }).blockedBy,
+      "outbound_per_lead_per_day",
+    );
+  });
+
+  test("katman 5'ten çıkan karar da müşterinin mesajına karşılıksa cevaptır", () => {
+    const blocked = limit("inform", 5, { sentToday: 1, event: "customer_message" });
+    assert.equal(blocked.retryNextDay, true, "bilgilendirme yarına kalmalı, takip mesajına dönüşmemeli");
+  });
+
+  test("müşteri başına toplam mesaj hakkı", () => {
+    const total = policy.limits.messages_per_lead_total;
+    assert.equal(limit("follow_up", 5, { sentTotal: total - 1 }).sendMessage, true);
+    assert.equal(limit("follow_up", 5, { sentTotal: total }).blockedBy, "messages_per_lead_total");
+    assert.equal(limit("answer", 3, { sentTotal: total, event: "customer_message" }).blockedBy, "messages_per_lead_total");
+    const unlimited = { ...policy, limits: { ...policy.limits, messages_per_lead_total: 0 } };
+    assert.equal(applyLimits(unlimited, { action: "follow_up", layer: 5 }, { ...base, sentTotal: 500 }).sendMessage, true);
   });
 
   test("bütün kanallar kapalıysa mesaj gitmez ama sipariş onayı yürür", () => {
@@ -158,6 +201,7 @@ describe("sınırlar", () => {
       blockedBy: "never_send_to_closed_channel",
     });
     assert.equal(limit("answer", 3, { anyChannelOpen: false }).action, "wait");
+    assert.equal(limit("answer", 3, { anyChannelOpen: false }).retryNextDay, undefined, "kapalı kanala yarın da yazılmaz");
   });
 
   test("müşterinin istediği günden önce yazılmaz", () => {

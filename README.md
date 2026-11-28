@@ -20,6 +20,7 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 | `npm test` | Bütün testler: karar tablosu senaryoları, sınırlar, denetim |
 | `npm run policy:check` | Karar tablosunun katman katman özeti |
 | `npm run decide -- '{"purchase":"deferred"}'` | Tek bir durumu elle dene: hangi kural çalışıyor |
+| `npm run trial -- reset` | Müşteri rolüyle çok adımlı deneme konuşması; komutlar `scripts/trial.ts` başında |
 
 `policy/rules.yaml` ya da `policy/tests.yaml` dosyasını her değiştirdiğinde `npm test` çalıştır.
 

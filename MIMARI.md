@@ -194,6 +194,11 @@ Beş mesajlık bir denemede bugünkü testlerin yakalamadığı on dört hata ç
 - **Kararsız müşteri evet vermiş sayılmaz.** "Danışıp döneyim" için ayrı bir değer var (`deferred`).
 - **Stand sorulmaz.** Müşteri bahsetmedikçe "hayır" sayılır; hazır müşteri gereksiz soruyla oyalanmaz.
 - **Toplam hesaplanmaz.** İki kişilik fiyat sunucudan istenir; agent çarpıp yazarsa denetim engeller.
+- **Sinirli ton her zaman kayda geçer.** Müşteri soru da sorsa cevaplanır, ama yorgun olarak işaretlenir ve o yazmadıkça biz yeniden başlatmayız.
+- **Hiç konuşmamış müşterinin anlaşılmayan cevabına soru sorulmaz.** "pls dnd" gibi bir mesaj anlaşılmayan bir "yazmayın" olabilir; netleştirme sorusu ihlal riskidir. Kelime ağı "dnd", "opt out" gibi kısaltmaları da tanır.
+- **"Verimi nereden buldunuz" ayrı ele alınır.** Yalnızca sunucunun verdiği bilgiyle yanıtlanır, çıkış yolu sunulur, biz yeniden başlatmayız.
+- **Bilgi vermek istemeyen müşteriye soru sorulmaz.** Etkinlik anlatılır, karar ona bırakılır.
+- **Müşterinin aradığı şey kaydedilir.** İlk sorumuzun cevabı ("stajyer arıyoruz") sonraki mesajları kişiselleştirmek için kayıtta durur.
 
 Bu konuşma [src/brain/conversation.test.ts](src/brain/conversation.test.ts) içinde çok adımlı bir test olarak duruyor; mesajların kendisi anlama test setinde: [eval/extract-cases.yaml](eval/extract-cases.yaml).
 
@@ -215,7 +220,20 @@ Kapsama ölçümü tablonun her duruma **bir** cevap verdiğini gösterir, cevab
 
 ### Sınırlar kuralların üstündedir
 
-Hangi kural çalışırsa çalışsın, model ne seçerse seçsin motor şunları aşmaz: müşteri başına günde bir mesaj, en çok iki teklif, teklif başına iki onay sorusu (teklifteki kapanış sorusu ve bir hatırlatma), üç cevapsız temastan sonra ara, kapalı kanala gönderim yok, müşterinin istediği tarihten önce yazmak yok.
+Hangi kural çalışırsa çalışsın, model ne seçerse seçsin motor sınırları aşmaz. İki türü var:
+
+**Mesaj hakları organizatörün API'sine bağlıdır ve henüz tahmindir.** Kesin kural olarak koda gömülmedi; [policy/rules.yaml](policy/rules.yaml) içindeki `limits` bölümünde dört satırlık ayardır ve doküman gelince yalnızca o satırlar değişir:
+
+| Ayar | Şimdiki değer | Anlamı |
+|---|---|---|
+| `outbound_per_lead_per_day` | 1 | Bir günde (yarışmada bir saat) aynı müşteriye en çok kaç mesaj |
+| `messages_per_lead_total` | 21 | Müşteri başına toplam mesaj hakkı; 0 = sınır yok |
+| `replies_exempt_from_daily_cap` | false | API aynı gün birden fazla mesaja izin veriyorsa `true`: müşterinin sorusuna cevap günlük sınıra takılmaz |
+| `replies_per_lead_per_day` | 3 | Yukarıdaki açıksa, aynı gün en çok kaç cevap |
+
+Şimdiki değerler en sıkı varsayımdır: günde bir mesaj. Bu durumda müşterinin sorusuna aynı gün cevap verilemez; cevap **kaybolmaz**, ertesi gün bizim başlatacağımız her şeyden önce gönderilir.
+
+**Davranış sınırları bizim tercihimizdir:** en çok iki teklif, teklif başına iki onay sorusu (teklifteki kapanış sorusu ve bir hatırlatma), üç cevapsız temastan sonra ara, kapalı kanala gönderim yok, müşterinin istediği tarihten önce yazmak yok.
 
 ## Modüller ve sahipleri
 

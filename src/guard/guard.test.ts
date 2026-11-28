@@ -106,6 +106,9 @@ describe("yazmayın kelime ağı", () => {
       "Benimle hiçbir şekilde iletişime geçmeyin",
       "Beni listenizden çıkarın",
       "unsubscribe",
+      "pls dnd",
+      "Do Not Disturb",
+      "I want to opt out",
       "Do not contact me again",
       "Please remove me from your list",
     ]) {
@@ -138,6 +141,8 @@ describe("yazmayın kelime ağı", () => {
       "Beni aramak isterseniz öğleden sonra uygunum",
       "Fiyatı göndermeyi ihmal etmeyin",
       "Can I stop by your booth?",
+      "What are my options?",
+      "dndn ne demek",  // kısaltma yalnızca tek başına bir kelimeyse sayılır
       "Nonstop toplantıdayım, akşam yazın",
       "Tamam, bilgileri bekliyorum",
       "Können Sie mir bitte schreiben?",

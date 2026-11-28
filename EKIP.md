@@ -82,6 +82,7 @@ Ayrıntılı tasarım: [MIMARI.md](MIMARI.md). Önce "Modüller arası sözleşm
 
 - 21 "gün" tam olarak saat kaçta başlıyor?
 - İstek limiti müşteri başına mı, takım başına mı? Kanal başına saatte kaç istek?
+- Aynı müşteriye aynı gün (saat) içinde birden fazla mesaj gönderilebiliyor mu? Müşteri başına toplam mesaj hakkı kaç? (Cevap `policy/rules.yaml` içindeki `limits` ayarlarına yazılacak.)
 - Sesli görüşme tek istekte mi dönüyor, tur tur mu ilerliyor?
 - Liste fiyatları, paketler ve indirim kodları hangi endpoint'ten geliyor?
 - Kapasite limiti var mı, bilet tipine göre mi?

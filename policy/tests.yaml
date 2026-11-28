@@ -26,6 +26,8 @@ defaults:
   days_left: mid
   clarify_asked: not_yet
   objection_tried: not_yet
+  engaged: engaged
+  openness: open
 
 tests:
 
@@ -64,14 +66,17 @@ tests:
 
   - name: "Sinirli ve başka bir şey söylemiyor — geri çekil"
     state: { tone: irritated }
+    effects_from: [R108]
     expect: R103
 
   - name: "Sinirli ama soru soruyor — soru cevapsız kalmaz"
     state: { tone: irritated, request: question }
+    effects_from: [R108]
     expect: R306
 
   - name: "Sinirli ama net evet diyor — sipariş kaçmaz"
     state: { tone: irritated, purchase: explicit_yes, refers_to_quote: this_quote, quote: active, stage: quoted }
+    effects_from: [R108]
     expect: R203
 
   # ---- Taahhüt ----
@@ -255,3 +260,30 @@ tests:
   - name: "Tarih itirazı karşılanmıştı, şimdi fiyat itirazı geldi — ayrı itirazdır, bir kere karşılanır"
     state: { purchase: conditional_yes, condition: price, quote: active, stage: quoted, objection_tried: not_yet }
     expect: R212
+
+  # ---- İkinci deneme: aynı ilk e-postaya beş farklı cevap (28 Kasım) ----
+  - name: "“mailimi nereden buldunuz allah kahretsin” — yanıtlanır, yorgunluk işaretlenir"
+    state: { tone: irritated, request: privacy }
+    effects_from: [R108]
+    expect: R300
+
+  - name: "“pls dnd” — model anlayamadı, müşteri daha önce hiç yazmamış: soru sorulmaz"
+    state: { quality: garbled, engaged: not_yet }
+    expect: R400
+
+  - name: "Daha önce konuştuğumuz müşteriden anlaşılmayan mesaj — bir kere netleştirilir"
+    state: { quality: garbled, engaged: engaged }
+    expect: R401
+
+  - name: "“Girişimim stealth, detay veremem” — keşif sorusu değil, bilgilendirme"
+    state: { openness: guarded }
+    expect: R504B
+
+  - name: "Bilgi paylaşmak istemeyen müşteri soru sorarsa soru yanıtlanır"
+    state: { openness: guarded, request: question }
+    expect: R306
+
+  - name: "Sinirli ve “sonra yazın” — iki tercih de kaydedilir"
+    state: { tone: irritated, contact: later }
+    effects_from: [R108, R107]
+    expect: R301

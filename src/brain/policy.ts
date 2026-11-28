@@ -20,7 +20,13 @@ export type Rule = {
 };
 
 export type Limits = {
+  // Mesaj hakları organizatör API'sine bağlıdır; rules.yaml'da ayarlanır.
   outbound_per_lead_per_day: number;
+  /** Müşteri başına toplam mesaj hakkı; 0 = sınır yok. */
+  messages_per_lead_total: number;
+  /** true ise müşterinin sorusuna cevap günlük sınıra takılmaz. */
+  replies_exempt_from_daily_cap: boolean;
+  replies_per_lead_per_day: number;
   offers_per_lead: number;
   confirmation_asks_per_quote: number;
   unanswered_touches_before_pause: number;
@@ -181,7 +187,12 @@ export type Counters = {
   event: "customer_message" | "day_tick";
   /** Müşterinin yazılmasını istediği en erken gün. */
   notBefore?: number;
+  /** Bugün bu müşteriye gönderilen bütün mesajlar. */
   sentToday: number;
+  /** Bunların kaçı müşterinin mesajına cevaptı. */
+  repliesToday: number;
+  /** Bu müşteriye bugüne kadar gönderilen toplam mesaj. */
+  sentTotal: number;
   offersMade: number;
   confirmationAsksForQuote: number;
   unansweredTouches: number;
@@ -196,6 +207,11 @@ export type LimitedDecision = {
   sendMessage: boolean;
   /** Karar bir sınıra takıldıysa hangisi. */
   blockedBy?: string;
+  /**
+   * Müşterinin mesajına cevap günlük sınıra takıldı: karar kaybolmaz,
+   * ertesi gün bizim başlatacağımız her şeyden önce gönderilir.
+   */
+  retryNextDay?: boolean;
 };
 
 const OFFER_ACTIONS = ["quote_and_offer", "requote"];
@@ -220,13 +236,29 @@ export function applyLimits(
   if (limits.never_send_to_closed_channel && !counters.anyChannelOpen) {
     return block("never_send_to_closed_channel");
   }
-  if (counters.sentToday >= limits.outbound_per_lead_per_day) {
-    return block("outbound_per_lead_per_day");
+  if (limits.messages_per_lead_total > 0 && counters.sentTotal >= limits.messages_per_lead_total) {
+    return block("messages_per_lead_total");
+  }
+
+  // Müşterinin mesajına verilen her karşılık cevaptır; hangi katmandan çıktığı fark etmez
+  // ("detay veremem" diyene bilgilendirme katman 5'ten çıkar ama yine cevaptır).
+  const isReply = counters.event === "customer_message";
+  // Davranış sınırları (teklif sayısı, kapanış sorusu, cevapsız temas) ise satış ilerlemesi
+  // katmanından çıkan kararlar içindir; müşterinin açık isteğine (katman 2-4) uygulanmaz.
+  const weInitiated = layer >= 5;
+
+  // Günlük sınır. API izin veriyorsa (replies_exempt_from_daily_cap) cevaplar ayrı sayılır.
+  const overDailyCap =
+    isReply && limits.replies_exempt_from_daily_cap
+      ? counters.repliesToday >= limits.replies_per_lead_per_day
+      : counters.sentToday >= limits.outbound_per_lead_per_day;
+  if (overDailyCap) {
+    const blocked = block("outbound_per_lead_per_day");
+    // Müşterinin sorusu cevapsız bırakılmaz: bugün gönderilemiyorsa yarına kalır.
+    return isReply ? { ...blocked, retryNextDay: true } : blocked;
   }
 
   // Aşağıdaki sınırlar yalnızca bizim başlattığımız temaslar içindir.
-  // Müşterinin kendi isteğine (katman 2-4) verilen cevap bunlara takılmaz.
-  const weInitiated = layer >= 5;
   if (!weInitiated) return { action, sendMessage: true };
 
   if (

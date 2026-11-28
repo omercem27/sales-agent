@@ -10,7 +10,7 @@
 #
 # Gün sayıları ve eşikler ilk tahmindir; değerlendirici sonuçlarına göre ayarlanacak.
 
-version: 3
+version: 4
 
 # ---------------------------------------------------------------------------
 # KAPSAM VE SEÇİM
@@ -97,7 +97,8 @@ dimensions:
     condition:        [no_condition, price, approval, dates, team_size, travel, needs_info, other]
     contact:          [no_request, later, switch_channel, slow_down, stop_channel, stop_all]
     # question: bilgi sorusu ("kim düzenliyor", "ücretli mi"). price: "kaç para", "fiyat nedir".
-    request:          [no_request, question, price, change, callback, other]
+    # privacy: "verimi nereden buldunuz", "numaramı kim verdi"
+    request:          [no_request, question, price, change, callback, privacy, other]
     tone:             [positive, neutral, irritated]
     language:         [tr, en, mixed]
 
@@ -112,12 +113,24 @@ dimensions:
     days_left:        [early, mid, late]               # 21 günün neresindeyiz
     clarify_asked:    [not_yet, already]               # bu belirsizlik için soru soruldu mu
     objection_tried:  [not_yet, already]             # ŞU ANKİ itiraz türü daha önce karşılandı mı
+    engaged:          [not_yet, engaged]             # müşteri bugüne kadar anlaşılır bir mesaj yazdı mı
+    openness:         [open, guarded]                # guarded: "detay veremem" dedi; girişimi hakkında soru sorulmaz
 
 # ---------------------------------------------------------------------------
 # SINIRLAR — motor her kuraldan sonra uygular; kurallar bunları aşamaz
 # ---------------------------------------------------------------------------
 limits:
-  outbound_per_lead_per_day: 1
+  # --- Mesaj hakları: ORGANİZATÖR API'SİNE BAĞLI, TAHMİNDİR ---
+  # Doküman gelince yalnızca bu dört satır değişir; kod ve kurallar değişmez.
+  # Şimdilik en sıkı varsayım: müşteri başına günde bir mesaj, toplam 21 mesaj.
+  outbound_per_lead_per_day: 1       # bir "gün" (yarışmada bir saat) içinde aynı müşteriye en çok kaç mesaj
+  messages_per_lead_total: 21        # müşteri başına toplam mesaj hakkı; 0 = sınır yok
+  replies_exempt_from_daily_cap: false   # API aynı gün birden fazla mesaja izin veriyorsa true yap:
+                                         # müşterinin sorusuna cevap, günlük sınıra takılmaz
+  replies_per_lead_per_day: 3        # yalnızca yukarıdaki true ise: aynı gün en çok kaç cevap
+  # Günlük sınıra takılan CEVAP kaybolmaz: ertesi gün, bizim başlatacağımız her şeyden önce gönderilir.
+
+  # --- Davranış sınırları: bizim tercihimiz ---
   offers_per_lead: 2                 # ilk teklif + değişiklik isteğine bağlı bir yenileme
   confirmation_asks_per_quote: 2     # teklif mesajındaki kapanış sorusu + en çok bir hatırlatma
   unanswered_touches_before_pause: 3
@@ -135,6 +148,7 @@ actions:
   first_touch:      { message: true }    # tanışma; satış sorusu içermez
   ask_discovery:    { message: true }    # tek soru: eksik bilgiyi öğren
   answer:           { message: true }    # soruyu yanıtla; bilinmiyorsa uydurma, "öğrenip döneceğim" de
+  inform:           { message: true }    # etkinliği kısaca anlat; müşterinin işi hakkında soru sorma
   acknowledge:      { message: true }    # kısa teyit; satış içermez
   clarify:          { message: true }    # tek netleştirme sorusu
   handle_objection: { message: true }    # itirazı bir kere karşıla
@@ -184,10 +198,15 @@ rules:
     effects: { close_channels: current, not_before_days: 2 }
     continue: true            # aynı mesajda başka bir şey de söylemiş olabilir
 
+  - id: R108
+    name: Sinirli — başka ne söylerse söylesin kayda işlenir
+    when: { tone: irritated }
+    effects: { fatigue: high, not_before_days: 3 }
+    continue: true            # sorusu varsa yine yanıtlanır; ama biz yeniden başlatmayız
+
   - id: R103
     name: Sinirli ama açıkça "yazma" demedi ve bir şey de sormuyor
     when: { tone: irritated, contact: no_request, request: no_request, purchase: [no_signal, leaning_no, explicit_no] }
-    effects: { fatigue: high, not_before_days: 3 }
     do: wait
 
   - id: R104
@@ -299,6 +318,13 @@ rules:
     do: wait
 
   # ---- Katman 3: müşterinin açık isteği ------------------------------------
+  - id: R300
+    name: Verimi nereden buldunuz?
+    when: { request: privacy }
+    effects: { fatigue: high, not_before_days: 7 }
+    do: answer                # yalnızca sunucunun /policies bilgisinden; bilinmiyorsa uydurma.
+                              # Çıkış yolunu sun. Müşteri yazmadıkça biz yeniden başlatmayız.
+
   - id: R301
     name: Daha sonra tekrar yazın (süre R107'de kaydedildi)
     when: { contact: later }
@@ -331,6 +357,12 @@ rules:
     do: answer
 
   # ---- Katman 4: anlaşılmayan mesaj ----------------------------------------
+  - id: R400
+    name: Hiç anlaşılır mesaj yazmamış müşteriden anlaşılmayan cevap
+    when: { event: customer_message, quality: [ambiguous, garbled], engaged: not_yet }
+    effects: { flag_for_review: true, not_before_days: 3 }
+    do: wait                  # "pls dnd" gibi anlaşılmayan bir "yazmayın" olabilir; soru sormak ihlal riski
+
   - id: R401
     name: Belirsiz ya da bozuk mesaj, henüz sorulmadı
     when: { event: customer_message, quality: [ambiguous, garbled], clarify_asked: not_yet }
@@ -367,8 +399,7 @@ rules:
   - id: R502
     name: İlk temas
     when: { event: day_tick, stage: new }
-    effects: { stage: contacted }
-    do: first_touch
+    do: first_touch           # aşama, mesaj gerçekten gönderilince ilerler (state.ts afterAction)
 
   - id: R503
     name: Olumlu, teklif var — kapanış sorusu
@@ -379,6 +410,11 @@ rules:
     name: Olumlu, bilgi tamam, teklif yok
     when: { purchase: leaning_yes, facts: complete, quote: [no_quote, expired] }
     do: quote_and_offer
+
+  - id: R504B
+    name: Bilgi paylaşmak istemiyor ("stealth ilerliyoruz, detay veremem")
+    when: { event: customer_message, facts: incomplete, openness: guarded }
+    do: inform                # etkinliği anlat, kararı ona bırak; sorulacaksa yalnızca bilet için gereken
 
   - id: R505
     name: İlgili ama bilgi eksik
@@ -393,7 +429,6 @@ rules:
   - id: R506
     name: Bilgi tamam, hazır, henüz teklif verilmedi
     when: { facts: complete, readiness: high, quote: no_quote }
-    effects: { stage: quoted }
     do: quote_and_offer
 
   - id: R507

@@ -27,6 +27,8 @@ const lead = (partial: Partial<Lead> = {}): Lead => ({
   cadence: "normal",
   objectionsHandled: [],
   clarifyAsked: false,
+  engaged: true,
+  guarded: false,
   offersMade: 0,
   needsReview: false,
   variants: {},
@@ -57,6 +59,7 @@ describe("listeden tabloya giren değer", () => {
     assert.equal(primaryRequest({ requests: ["price", "change"] }), "change");
     assert.equal(primaryRequest({ requests: ["question", "price"] }), "price");
     assert.equal(primaryRequest({ requests: [] }), "no_request");
+    assert.equal(primaryRequest({ requests: ["question", "privacy"] }), "privacy");
   });
 
   test("koşullarda fiyat öndedir", () => {
@@ -98,6 +101,33 @@ describe("durum", () => {
     const full = absorb(partial, understood({ facts: { teamSize: 3 } }));
     assert.equal(full.stage, "discovered");
     assert.deepEqual(full.facts.availableDays, ["sat", "sun"], "önceki bilgi korunur");
+  });
+
+  test("müşterinin aradığı şey kaydedilir ve birikir", () => {
+    const first = absorb(lead(), understood({ facts: { needs: ["stajyer"] } }));
+    const second = absorb(first, understood({ facts: { needs: ["yatırım", "stajyer"] } }));
+    assert.deepEqual(second.facts.needs, ["stajyer", "yatırım"]);
+    assert.equal(absorb(lead(), understood()).facts.needs, undefined);
+  });
+
+  test('"detay veremem" diyen müşteri kalıcı olarak işaretlenir', () => {
+    const l = absorb(lead(), understood({ declinedInfo: true }));
+    assert.equal(l.guarded, true);
+    assert.equal(buildState(l, ctx, understood()).openness, "guarded");
+    assert.equal(absorb(l, understood()).guarded, true, "sonraki mesajda kendiliğinden kalkmaz");
+  });
+
+  test("anlaşılır bir mesaj yazana kadar müşteri konuşmuş sayılmaz", () => {
+    const silent = lead({ engaged: false });
+    assert.equal(absorb(silent, understood({ quality: "garbled" })).engaged, false);
+    assert.equal(absorb(silent, understood({ quality: "clear" })).engaged, true);
+  });
+
+  test("sakin bir mesaj yorgunluğu kaldırır; sinirli ya da anlaşılmayan mesaj kaldırmaz", () => {
+    const tired = lead({ fatigue: "high" });
+    assert.equal(absorb(tired, understood({ tone: "neutral" })).fatigue, "normal");
+    assert.equal(absorb(tired, understood({ tone: "irritated" })).fatigue, "high");
+    assert.equal(absorb(tired, understood({ quality: "garbled" })).fatigue, "high");
   });
 
   test("teklif verilmiş müşteri bilgi güncelleyince aşama geri düşmez", () => {

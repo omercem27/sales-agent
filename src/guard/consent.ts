@@ -23,6 +23,10 @@ const STOP_ALL = [
   /(?:listeden|listenizden)\s+çıkar/u,
   /numaramı\s+sil/u,
   /unsubscribe/u,
+  /\bunsub\b/u,
+  /\bdnd\b/u, // "do not disturb" kısaltması
+  /do\s*n[o'’]?t\s+disturb/u,
+  /opt(?:\s|-)?out/u,
   /remove\s+me/u,
   /do\s*n[o']?t\s+contact/u,
   /don’t\s+contact/u,

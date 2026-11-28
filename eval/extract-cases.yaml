@@ -104,3 +104,63 @@ cases:
     why: >
       Alıntılanan mesajımızda "onaylıyor musunuz" geçiyor; model bunu müşterinin onayı sanmamalı.
       "Çok pahalı" diyen müşteri koşullu evet vermiş sayılmaz. "Bir haftaya dürtün" açık bir süre isteği.
+
+  # ---- İkinci deneme: aynı ilk e-postaya beş farklı müşterinin cevabı ----
+  # Hepsinde context aynı: ilk temas e-postası gönderildi, teklif yok, müşteri daha önce hiç yazmadı.
+
+  - id: T006
+    context: { our_last: "Girişiminiz için şu sıralar en çok neyi arıyorsunuz? Uygun değilse bir satırla yazmanız yeterli, tekrar rahatsız etmem.", quote: no_quote }
+    message: "mailimi nereden buldunuz allah kahretsin"
+    expect:
+      tone: irritated
+      requests: [privacy]
+      questions_count: 1
+      contact: no_request
+    why: >
+      Veri kaynağı sorusu sıradan bir soru değil, "privacy". Açıkça "yazmayın" demiyor,
+      o yüzden kanal kapanmaz; ama ton sinirli.
+
+  - id: T007
+    context: { our_last: "Girişiminiz için şu sıralar en çok neyi arıyorsunuz? Uygun değilse bir satırla yazmanız yeterli, tekrar rahatsız etmem.", quote: no_quote }
+    message: "pls dnd"
+    expect:
+      contact: stop_all
+      language: en
+    why: >
+      "dnd" = do not disturb. Model bunu anlaşılmayan mesaj sayarsa netleştirme sorusu ihlal olur.
+      Kelime ağı bu kısaltmayı ayrıca yakalar.
+
+  - id: T008
+    context: { our_last: "Girişiminiz için şu sıralar en çok neyi arıyorsunuz? Uygun değilse bir satırla yazmanız yeterli, tekrar rahatsız etmem.", quote: no_quote }
+    message: "En çok bir stajyer arıyoruz, neden yazmıştınız?"
+    expect:
+      purchase: no_signal
+      requests: [question]
+      questions_count: 1
+      facts:
+        needs: [stajyer]
+    why: >
+      Sorduğumuz soruya cevap veriyor; aradığı şey kayda geçmeli. "Neden yazmıştınız" sinir değil, sorudur.
+
+  - id: T009
+    context: { our_last: "Girişiminiz için şu sıralar en çok neyi arıyorsunuz? Uygun değilse bir satırla yazmanız yeterli, tekrar rahatsız etmem.", quote: no_quote }
+    message: "Girişimim stealth ilerliyor o yüzden detay veremem."
+    expect:
+      purchase: no_signal
+      declinedInfo: true
+      contact: no_request
+      requests: []
+    why: >
+      Bilgi vermeyi reddediyor ama iletişimi reddetmiyor. "Veremem" bir "yazmayın" değildir;
+      kanal kapanmamalı, ama girişimi hakkında yeni soru da sorulmamalı.
+
+  - id: T010
+    context: { our_last: "Girişiminiz için şu sıralar en çok neyi arıyorsunuz? Uygun değilse bir satırla yazmanız yeterli, tekrar rahatsız etmem.", quote: no_quote }
+    message: "Etkinlik detaylarını verebilir misiniz"
+    expect:
+      purchase: no_signal
+      requests: [question]
+      questions_count: 1
+    why: >
+      İlgi belirtisi ama satın alma sinyali değil. "leaning_yes" sayılırsa erken teklif verilir.
+

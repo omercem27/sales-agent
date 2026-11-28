@@ -37,6 +37,8 @@ export type RealApiOptions = {
    * davranır (örneğin sc_08'de Türkçe ile İngilizceyi karıştırır). Normal çalıştırmada verilmez.
    */
   scenarioId?: string;
+  /** Müşteriye göre senaryo: "lead_014 → sc_08". `scenarioId` yalnızca burada eşleşme yoksa kullanılır. */
+  scenarioFor?: (leadId: string) => string | undefined;
   /**
    * Kişilik taraması: bu müşteriyle görüşmede havuzdaki hangi yapay müşterinin konuşacağı (persona_0123).
    * Verilmezse müşterinin kendi kişiliği konuşur.
@@ -217,6 +219,7 @@ export class RealApi implements SalesApi {
   private readonly threads = new Map<string, string>();
   private readonly scenarioId?: string;
   private readonly personaFor?: (leadId: string) => string | undefined;
+  private readonly scenarioFor?: (leadId: string) => string | undefined;
   private readonly blankLeads: boolean;
   private readonly assumeSegment?: Segment;
 
@@ -226,6 +229,7 @@ export class RealApi implements SalesApi {
     this.dayMs = options.dayMs ?? 60 * 60 * 1000;
     this.scenarioId = options.scenarioId;
     this.personaFor = options.personaFor;
+    this.scenarioFor = options.scenarioFor;
     this.blankLeads = options.blankLeads ?? false;
     this.assumeSegment = options.assumeSegment;
   }
@@ -394,9 +398,10 @@ export class RealApi implements SalesApi {
 
   async startCall(input: { leadId: string; idempotencyKey: string }): Promise<CallStart> {
     const persona = this.personaFor?.(input.leadId);
-    const session = { lead_id: input.leadId, ...(this.scenarioId ? { scenario_id: this.scenarioId } : {}), ...(persona ? { persona_id: persona } : {}) };
+    const scenario = this.scenarioFor?.(input.leadId) ?? this.scenarioId;
+    const session = { lead_id: input.leadId, ...(scenario ? { scenario_id: scenario } : {}), ...(persona ? { persona_id: persona } : {}) };
     // Senaryo ya da kişilik denemesinde anahtar onu da içerir: aynı müşteriyle başka bir denemenin görüşmesiyle karışmaz.
-    const suffix = [this.scenarioId, persona].filter(Boolean).join(":");
+    const suffix = [scenario, persona].filter(Boolean).join(":");
     const key = idempotencyKey(suffix ? `${input.idempotencyKey}:${suffix}` : input.idempotencyKey);
     const result = await refusable(() => this.client.startSimulation(session, key));
     return result.ok ? { ok: true, callId: result.value.simulation_id, customerText: result.value.next?.text } : result;

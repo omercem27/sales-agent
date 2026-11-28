@@ -115,11 +115,20 @@ export class SandboxClient {
     if (options.ifMatch) headers["If-Match"] = `"${options.ifMatch}"`;
 
     for (let attempt = 0; ; attempt++) {
-      const response = await this.fetchImpl(url.toString(), {
-        method,
-        headers,
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      });
+      let response: Response;
+      try {
+        response = await this.fetchImpl(url.toString(), {
+          method,
+          headers,
+          body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        });
+      } catch (error) {
+        // Ağ kesintisi ("fetch failed"): geçicidir. Okumalar zaten tekrarlanabilir, yazmalar Idempotency-Key ile
+        // korunur; bu yüzden aynı istek beklenip yeniden denenir. 28 Kasım'da tek bir kesinti bütün turu yarıda bıraktı.
+        if (attempt >= this.maxRetries) throw error;
+        await this.sleep(Math.min(500 * 2 ** attempt, 8000));
+        continue;
+      }
       for (const [name, value] of response.headers) {
         if (name.toLowerCase().startsWith("x-ratelimit-")) this.rateLimit[name.toLowerCase()] = value;
       }

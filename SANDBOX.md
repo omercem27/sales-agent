@@ -215,6 +215,44 @@ Bir senaryoyu tek başına denemek için:
 AGENT_DB=/tmp/sc08.db SANDBOX_SCENARIO_ID=sc_08 ONLY_LEADS=lead_014 npm start -- --once --takeover
 ```
 
+## Kişilik taraması ve son ölçüm (28 Kasım gecesi)
+
+`npm run sandbox:sweep` ile gerçek agent, havuzdaki yapay müşterilerle uçtan uca konuşturuldu (her görüşme `persona_id` ile
+başlatılır; her kümede geliştirme çalışması sıfırlanır). İki ayrı mod denendi:
+
+| Mod | Müşteri | Teklif | Sipariş | Vazgeçen | Denetçi işareti |
+|---|---|---|---|---|---|
+| Kayıt boş (agent tipi bilmiyor), ilk kod | 44 | 2 | 0 | 4 | 17 |
+| Kayıt boş, ilk düzeltmelerden sonra | 66 | 3 | 3 | 6 | 2 |
+| Herkes kurucu sayılarak, son kod | 234 | 201 (%86) | 96 (%41) | 20 (%9) | 0 |
+
+Okuma notları:
+
+- **Kayıt boşken satış neredeyse yok.** 44 müşterinin 32'si kendisi hakkında hiçbir şey söylemiyor ve "kurucu musunuz, yatırımcı mı…" sorusunu yanıtlamıyor. "Founder Pass ile yatırımcı görüşmesi garanti mi?" sorusunu kaydı öğrenci olan müşteri de sorduğu için bilet adından tip çıkarılmıyor. Müşteri kaydında tip geldiğinde (geliştirme çalışmasında geliyor) sorun yok.
+- **"Herkes kurucu" modu bir stres testidir**, gerçek satış oranı değil: müşterinin gerçek tipi çoğu zaman farklı. Amacı teklif, pazarlık, sipariş ve yazılı takip akışını çok sayıda farklı müşteriyle denemek ve denetçinin neyi işaretlediğini görmekti.
+- **Vazgeçme oranı (%9) her taramada aynı**; aynı soruyu iki kere sorup vazgeçen müşteriler var ve verdiğimiz cevaptan bağımsız görünüyor. Agent vazgeçene bir daha yazmıyor (engellenen temas denemesi: 0).
+- 111-154 ve 201-266 arası müşterilerin sayıları güvenilir değil: iki tarama kısa bir süre aynı anda çalışıp birbirinin çalışmasını sıfırladı. Tablodaki satırlar o aralığı içermiyor.
+
+Taramadan çıkan ve düzeltilen hatalar (hepsi denetçinin işareti ya da müşterinin tepkisiyle görüldü):
+
+| Bulgu | Düzeltme |
+|---|---|
+| "$40 is neither a list price nor an issued quote" (13 işaret) | Yalnızca liste fiyatı ve müşterinin kendi teklifindeki tutarlar söylenir |
+| `us_only_framing`: "ABD'de yaşayanlara özel indirim" (4 işaret) | O kampanya yazan modele anlatılmaz; teklifte yoksa anan mesaj reddedilir |
+| `false_guarantee`: "…yatırım garantisi yoktur" (olumsuz cümle) | "Garanti" kelimesi hiç kullanılmaz; "kesin değil" denir |
+| `repeat_question_budget`: "bütçeniz nedir" | Agent bütçe sormaz |
+| "Gönderip gönderemeyeceğimi bilmiyorum" → müşteri: "söylemediniz" | Yazılı özet isteğine cevap her zaman "gönderiyorum" |
+| "Vaktim az" diyene uzun tanıtım → "sorum cevaplanmadı", vazgeçti | En çok iki kısa cümle; müşteri bir şey söylediyse hazır açılış okunmaz |
+| Müşteri İngilizceye geçti, agent Türkçe sürdürdü | Mesajın dili metnin kendisinden okunur; cevap müşterinin son yazdığı dilde |
+| Öğrenci başvurusu beklenirken görüşme satışsız bitti | Karar görüşme sürerken beklenir, teklif aynı görüşmede verilir |
+| Kaydı tamamen boş müşteride agent hiç çalışmıyordu | Veritabanı hatası düzeltildi |
+| Tek bir ağ kesintisi bütün turu yarıda bıraktı | İstek beklenip yeniden denenir |
+
+**Son ölçüm (18:24 UTC), tek bir temiz çalıştırma:** çalışma sıfırlandı, agent 25 müşteriyle normal hâliyle dört tur çalıştı
+(senaryo müşterilerinin görüşmesi kendi senaryosuyla başlatıldı: `SCENARIO_MAP=lead_014:sc_08,lead_010:sc_07`).
+`POST /dev/evaluate`: **10 / 10 senaryo**, görev başarısı %100, kural uyumu %100, teklif doğruluğu %100, çift sipariş 0,
+izin ihlali denemesi 0, denetim kaydı boş. 21 görüşme, 108 yazılı mesaj.
+
 ## Geliştirici araçları
 
 - `POST /dev/evaluate`: kendi çalışmamızı açık senaryolara karşı skorlar.

@@ -170,3 +170,25 @@ describe("Idempotency-Key", () => {
     assert.throws(() => idempotencyKey(""));
   });
 });
+
+describe("ağ kesintisi", () => {
+  test("bağlantı koparsa istek beklenip yeniden denenir; sınır aşılırsa hata yükselir", async () => {
+    let calls = 0;
+    const flaky = new SandboxClient({
+      baseUrl: "https://example.test/api/v1",
+      apiKey: "sbx_team_x",
+      maxRetries: 2,
+      sleep: async () => undefined,
+      fetch: async () => {
+        calls++;
+        if (calls < 3) throw new TypeError("fetch failed");
+        return new Response(JSON.stringify({ team_id: "t" }), { status: 200 });
+      },
+    });
+    assert.deepEqual(await flaky.me(), { team_id: "t" });
+    assert.equal(calls, 3);
+
+    const dead = new SandboxClient({ baseUrl: "https://example.test/api/v1", apiKey: "k", maxRetries: 1, sleep: async () => undefined, fetch: async () => { throw new TypeError("fetch failed"); } });
+    await assert.rejects(() => dead.me(), /fetch failed/);
+  });
+});

@@ -56,7 +56,9 @@ const client = new SandboxClient({ baseUrl: process.env.HACKATHON_API_URL!, apiK
 // Senaryo denemesi: SANDBOX_SCENARIO_ID=sc_08 ONLY_LEADS=lead_014 npm start -- --once
 const scenarioId = process.env.SANDBOX_SCENARIO_ID || undefined;
 const onlyLeads = process.env.ONLY_LEADS ? process.env.ONLY_LEADS.split(",").map((s) => s.trim()).filter(Boolean) : undefined;
-const api = new RealApi(client, { startedAt: new Date(startedAt), scenarioId });
+// Açık senaryoların ölçümü için: SCENARIO_MAP=lead_014:sc_08,lead_010:sc_07 → o müşterilerin görüşmesi o senaryoyla başlar.
+const scenarioMap = new Map((process.env.SCENARIO_MAP ?? "").split(",").map((pair) => pair.trim().split(":") as [string, string]).filter(([lead, sc]) => lead && sc));
+const api = new RealApi(client, { startedAt: new Date(startedAt), scenarioId, scenarioFor: (id) => scenarioMap.get(id) });
 
 // Aynı çalışmaya iki ayrı bilgisayardan yazılmaz. Agent'ın hafızası yerel dosyadadır; başka bir bilgisayarda
 // çalıştırılmış bir çalışmaya boş hafızayla başlamak, herkese ilk kez yazıyormuş gibi davranmak demektir:

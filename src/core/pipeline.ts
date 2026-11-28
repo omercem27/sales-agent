@@ -961,6 +961,18 @@ async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): P
           detail: "Sipariş kaydedildi ve kesin; organizatör onayı beklediğini ya da onaylandıktan sonra kesinleşeceğini söyleme. Yalnızca şunu söyle: sipariş kaydedildi, ödeme alınmadı.",
         };
       }
+      // Tutulamayacak söz: dönecek bir mekanizmamız yok.
+      if (/öğrenip|ekib(?:e|imize)\s+sor|size\s+dön(?:eceğ|er|ebil)|get\s+back\s+to\s+you|find\s+out\s+and|check\s+with\s+(?:the|my|our)\s+team/iu.test(draft)) {
+        return {
+          ok: false,
+          rule: "no_ungrounded_next_step",
+          detail: "\"Öğrenip döneceğim\", \"ekibe sorup yazarım\", \"I'll get back to you\" deme: dönecek bir mekanizmamız yok. Bilmiyorsan \"bu konuda elimde bilgi yok\" de ve bildiğin en yakın şeyi söyle.",
+        };
+      }
+      // Telefonda "yazıyorum" denmez.
+      if (input.channel === "voice" && /yazıyorum|i['’]?m writing/iu.test(draft)) {
+        return { ok: false, rule: "voice_wording", detail: "Bu bir telefon görüşmesi: \"yazıyorum\" deme, \"arıyorum\" ya da \"söyleyeyim\" de." };
+      }
       if (offering) return { ok: true };
       // Tip sorusu bu mesajda sorulmayacaksa, model kendiliğinden sorduysa da tekrar sayılır.
       if (input.avoidRole && listsRoleOptions(draft)) {

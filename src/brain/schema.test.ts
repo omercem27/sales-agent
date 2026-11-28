@@ -14,7 +14,7 @@ import type { Lead, Quote } from "../types.ts";
 import { NEUTRAL_UNDERSTANDING } from "./brain.ts";
 import { describeKnownFacts, LlmBrain } from "./llm-brain.ts";
 import { loadPolicy } from "./policy.ts";
-import { type RawUnderstanding, REQUESTS, sanitize, segmentBasisOf, UnderstandingSchema } from "./schema.ts";
+import { emojiOnly, type RawUnderstanding, REQUESTS, sanitize, segmentBasisOf, UnderstandingSchema } from "./schema.ts";
 import { z } from "zod";
 import { TEMPLATED_ACTIONS } from "./templates.ts";
 
@@ -29,6 +29,7 @@ const raw = (partial: Partial<RawUnderstanding> = {}): RawUnderstanding => ({
   contact: "no_request",
   contactWhenDays: null,
   requestedChannel: null,
+  stopChannel: null,
   requests: [],
   questions: [],
   declinedInfo: false,
@@ -110,6 +111,23 @@ describe("modelden geleni temizleme", () => {
   test("null alanlar kayda girmez", () => {
     const u = sanitize(raw(), "merhaba", undefined);
     assert.deepEqual(u, { ...NEUTRAL_UNDERSTANDING });
+  });
+
+  test("yalnızca emojiden oluşan cevap net evet sayılmaz; kelimeli cevap sayılır", () => {
+    for (const text of ["👍", "👍🏽", "🙌🙌", " 👌! ", "❤️"]) assert.equal(emojiOnly(text), true, text);
+    for (const text of ["olur 👍", "ok", "1", "evet", ""]) assert.equal(emojiOnly(text), false, text);
+
+    const yes = (text: string) =>
+      sanitize(raw({ purchase: "explicit_yes", refersToQuote: "this_quote", evidence: { purchase: text, contact: null, segment: null } }), text, quote);
+    assert.equal(yes("👍").purchase, "leaning_yes");
+    assert.equal(yes("olur 👍").purchase, "explicit_yes");
+  });
+
+  test("kapatılacak kanal yalnızca kanal kapatma isteğinde kayda girer", () => {
+    const stop = sanitize(raw({ contact: "stop_channel", stopChannel: "voice" }), "aramayın", undefined);
+    assert.equal(stop.stopChannel, "voice");
+    const other = sanitize(raw({ contact: "later", stopChannel: "voice" }), "sonra", undefined);
+    assert.equal(other.stopChannel, undefined);
   });
 
   test("teklif yokken net evet olmaz: en fazla olumlu sinyaldir", () => {

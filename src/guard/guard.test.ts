@@ -198,6 +198,24 @@ describe("yazmayın kelime ağı", () => {
       assert.equal(detectStopRequest(text), null, text);
     }
   });
+
+  test("adı geçen kanalı tanır; konuşmanın kanalını kapatmak yanlış kanalı kapatır", () => {
+    const cases: [string, string | undefined][] = [
+      ["telefonla aramayin, toplantidayim surekli. whatsapp olur", "voice"],
+      ["whatsapp olur ama beni aramayın", "voice"],
+      ["please don't call me, email is fine", "voice"],
+      ["mail atmayin lutfen, buradan yazabilirsiniz", "email"],
+      ["whatsapptan yazmayın, mail atın", "whatsapp"],
+      ["stop texting me", "whatsapp"],
+      ["bitte nicht mehr anrufen", "voice"],
+      ["bana yazmayın", undefined], // kanal adı yok: mesajın geldiği kanal kapanır
+    ];
+    for (const [text, channel] of cases) {
+      const stop = detectStopRequest(text);
+      assert.equal(stop?.scope, "channel", text);
+      assert.equal(stop?.channel, channel, text);
+    }
+  });
 });
 
 describe("sipariş kapısı", () => {

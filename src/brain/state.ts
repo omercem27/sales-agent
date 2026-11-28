@@ -220,7 +220,8 @@ const EFFECTS: Record<string, Effect> = {
     consent:
       value === "all"
         ? { voice: false, whatsapp: false, email: false }
-        : { ...lead.consent, [ctx.channel]: false },
+        : // Müşteri kanalı adıyla söylediyse o kanal kapanır: WhatsApp'tan "aramayın" diyende telefon, WhatsApp değil.
+          { ...lead.consent, [ctx.understanding?.stopChannel ?? ctx.channel]: false },
   }),
   stage: (lead, value) => ({ ...lead, stage: value as Lead["stage"] }),
   not_before_days: (lead, value, ctx) => postpone(lead, ctx.today + (value as number)),

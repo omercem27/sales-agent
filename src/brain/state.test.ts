@@ -182,6 +182,12 @@ describe("etkiler", () => {
     assert.deepEqual(all.consent, { voice: false, whatsapp: false, email: false });
   });
 
+  test("kanal kapatma: WhatsApp'tan 'aramayın' diyende telefon kapanır, WhatsApp açık kalır", () => {
+    const u = understood({ contact: "stop_channel", stopChannel: "voice" });
+    const next = applyEffects(lead(), effects({ close_channels: "current" }), effectCtx(u));
+    assert.deepEqual(next.consent, { voice: false, whatsapp: true, email: true });
+  });
+
   test("karşılanan itiraz türü kaydedilir, tekrar eklenmez", () => {
     const u = understood({ conditions: ["price"] });
     const once = applyEffects(lead(), effects({ objection_tried: "already" }), effectCtx(u));

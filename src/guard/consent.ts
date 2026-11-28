@@ -15,7 +15,11 @@ export function checkConsent(lead: Pick<Lead, "consent">, channel: Channel): Gua
 // Havuzun 350'si Avrupa'da: Türkçe ve İngilizcenin yanında Almanca, Fransızca ve Felemenkçe kalıplar da var.
 // Metin, alıntılanan kendi mesajımız ayıklandıktan sonra (quoted.ts) buraya verilmelidir.
 
-export type StopRequest = { scope: "all" | "channel"; matched: string };
+/**
+ * `channel`: müşteri belirli bir kanalı adıyla kapattıysa o kanal ("telefonla aramayın" → voice).
+ * Yoksa çağıran taraf mesajın geldiği kanalı kapatır.
+ */
+export type StopRequest = { scope: "all" | "channel"; matched: string; channel?: Channel };
 
 const STOP_ALL = [
   /hiçbir\s+(?:şekilde|yerden|kanaldan)/u,
@@ -50,6 +54,7 @@ const STOP_ALL = [
 const STOP_CHANNEL = [
   /(?:yazma|arama|gönderme)y[ıi]n/u, // yazmayın, aramayın, göndermeyin
   /mesaj\s+atmay[ıi]n/u,
+  /(?:e-?)?mail\s+(?:atmay|göndermey)[ıi]n/u, // "mail atmayın": konuşma başka kanaldayken e-postayı kapatır
   // Buyruk hâli: "bana yazma". Ardından harf geliyorsa başka bir kelimedir ("yazmanızı", "aramak").
   /(?:bana|beni)\s+(?:bir\s+daha\s+)?(?:yazma|arama)(?![a-zçğıöşü])/u,
   /(?:artık|bir\s+daha)\s+(?:yazma|arama|mesaj\s+atma)(?![a-zçğıöşü])/u,
@@ -74,13 +79,33 @@ const STOP_CHANNEL = [
   /stop\s+met\s+(?:bellen|schrijven|mailen|appen)/u,
 ];
 
+// Kapatma ifadesinin kendisinde ya da hemen önünde adı geçen kanal.
+// Fiil kanalı söylüyorsa ("aramayın", "don't call") o; söylemiyorsa ("yazmayın") önündeki kelimeye bakılır
+// ("whatsapp'tan yazmayın"). Hiçbiri yoksa kanal belirtilmemiştir.
+const VOICE_VERB = /aram|call|anruf|appel|bellen|bel\s+me/u;
+const BEFORE_WINDOW = 25;
+const NAMED: [Channel, RegExp][] = [
+  ["email", /e-?mail|e-?posta|\bmail/u],
+  ["whatsapp", /whats\s*app|\bwp\b|\bwa\b|\bsms\b|\btext/u],
+  ["voice", /telefon|phone|\bcall/u],
+];
+
+function namedChannel(text: string, index: number, matched: string): Channel | undefined {
+  if (VOICE_VERB.test(matched)) return "voice";
+  const around = text.slice(Math.max(0, index - BEFORE_WINDOW), index + matched.length);
+  return NAMED.find(([, pattern]) => pattern.test(around))?.[0];
+}
+
 export function detectStopRequest(text: string): StopRequest | null {
   const variants = [text.toLowerCase(), text.toLocaleLowerCase("tr")];
   for (const [scope, patterns] of [["all", STOP_ALL], ["channel", STOP_CHANNEL]] as const) {
     for (const pattern of patterns) {
       for (const variant of variants) {
         const match = variant.match(pattern);
-        if (match) return { scope, matched: match[0] };
+        if (match) {
+          const channel = scope === "channel" ? namedChannel(variant, match.index ?? 0, match[0]) : undefined;
+          return { scope, matched: match[0], ...(channel ? { channel } : {}) };
+        }
       }
     }
   }

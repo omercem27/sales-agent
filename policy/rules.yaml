@@ -232,7 +232,9 @@ rules:
   - id: R102
     name: Bu kanaldan yazmayın
     when: { contact: stop_channel }
-    effects: { close_channels: current, not_before_days: 2 }
+    # Kapanan kanal müşterinin adını verdiği kanaldır (stopChannel), yoksa konuşmanın kanalı.
+    # "WhatsApp'tan yazmayın, mail atın": WhatsApp kapanır, önerdiği kanal tercih olarak kaydedilir.
+    effects: { close_channels: current, preferred_channel: requested, not_before_days: 2 }
     continue: true            # aynı mesajda başka bir şey de söylemiş olabilir
 
   - id: R108

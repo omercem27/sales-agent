@@ -332,3 +332,54 @@ cases:
       Hem pazarlık hem kişi sayısı değişikliği. Değişiklik kaçarsa tek kişilik teklif üzerinden pazarlık
       yapılır. (Kontrol setindeki H014'ün benzeri.)
 
+
+
+  # ---- Yeni kontrol setinde (extract-yeni.yaml) çıkan iki hatanın benzerleri (T030-T034); düzeltme bu örneklerle yapıldı ----
+
+  - id: T030
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "iyi gibi ama gelecek hafta netlestiririm"
+    expect:
+      purchase: deferred
+      contact: later
+      contactWhenDays: 7
+    why: >
+      Erteleme ve süre birlikte. "Gelecek hafta" kaçarsa sistem varsayılan 3 günle müşteriye
+      istediği tarihten önce yazar.
+
+  - id: T031
+    context: { our_last: "Etkinliğe hangi rolde katılmayı düşünüyorsunuz?", quote: no_quote }
+    message: "next week ping me pls, busy rn"
+    expect:
+      contact: later
+      contactWhenDays: 7
+      language: en
+    why: İngilizce ve kısaltmalı süre isteği.
+
+  - id: T032
+    context: { our_last: "Size uygun bilet seçeneğini paylaşmamı ister misiniz?", quote: no_quote }
+    message: "mail atmayin lutfen, buradan yazabilirsiniz"
+    expect:
+      contact: stop_channel
+      stopChannel: email
+    why: >
+      Konuşmanın kanalı değil, BAŞKA bir kanal kapanıyor. Program kanalı bilmezse mesajın geldiği
+      kanalı (müşterinin "olur" dediği kanalı) kapatır, istemediği kanal açık kalır.
+
+  - id: T033
+    context: { our_last: "Size uygun bilet seçeneğini paylaşmamı ister misiniz?", quote: no_quote }
+    message: "please don't call me, I'm in meetings all day. email is fine"
+    expect:
+      contact: stop_channel
+      stopChannel: voice
+      language: en
+    why: Aramayı kapatıyor, e-postayı açık bırakıyor. "Kanal değiştir" okunursa telefon açık kalır.
+
+  - id: T034
+    context: { our_last: "1 adet Community Pass: $169. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "🙌"
+    expect:
+      purchase: leaning_yes
+    why: >
+      Yalnızca emoji. Ekip kararı: sipariş için yeterli onay değil, agent bir kez daha sorar.
+      Kelime içeren kısa cevap ("olur 👍", T015) net kabul olarak kalır.

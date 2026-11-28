@@ -44,18 +44,20 @@ Herkes kendi klasöründe çalışır; başkasının klasörüne dokunmadan önc
 
 İlk hedef: tek bir müşteriyle üç kanalı da uçtan uca geçen en basit akış.
 
-### 2. Satış zekâsı — `src/brain/`, `prompts/`
+### 2. Satış zekâsı — `src/brain/`, `prompts/`, `policy/rules.yaml`, `policy/playbook.yaml`
 
-- Müşteri cevabını anlama: niyet, bütçe, tarih, ekip büyüklüğü, itiraz
-- Hazır olma puanı ve "şimdi teklif ver / bekle / sus" kararı
+- Müşteri cevabını anlama: sekiz boyut ve bilgiler (bütçe, tarih, ekip büyüklüğü, itiraz)
+- Karar tablosu ve satış rehberi: kurallar bu iki dosyada, kodda değil
+- "Şimdi teklif ver / bekle / sus" seçimi: izin verilen aksiyonlar arasından model seçer
 - Doğru bilet seçimi
 - Üç kanalın mesaj promptları; sesli görüşme çok turlu bir konuşma
 
-### 3. Kurallar ve değerlendirme — `src/guard/`, `eval/`
+### 3. Kurallar, değerlendirme ve öğrenme — `src/guard/`, `eval/`, `src/learn/`, `policy/tests.yaml`
 
 - Gönderim öncesi denetim: izin, rakam kontrolü, garanti ifadesi, net "evet" kontrolü
-- Sahte müşteri cevaplarıyla test senaryoları
+- Karar tablosu testleri (şu an 43, hedef 60-100) ve zor mesajlardan anlama test seti
 - Konuşmaları puanlayan değerlendirici ve her turdan sonra kısa rapor
+- Öğrenme döngüsü: örnek bankası, dersler, kural önerileri
 
 ### 4. CRM ekranı ve sunum — `dashboard/`, `sunum/`
 
@@ -63,6 +65,8 @@ Herkes kendi klasöründe çalışır; başkasının klasörüne dokunmadan önc
 - `/leads` kayıtlarının doğru güncellendiğinin kontrolü
 - Sunum ve canlı demo
 - Organizatör leaderboard'unu ve duyuruları takip
+
+Ayrıntılı tasarım: [MIMARI.md](MIMARI.md). Önce "Modüller arası sözleşme" bölümünü okuyun.
 
 ## İlk iki saat
 

@@ -1,0 +1,211 @@
+# KARAR TABLOSU TESTLERİ
+#
+# Her test bir durum ve o durumda çalışması gereken kuraldır. rules.yaml her değiştiğinde çalıştırılır.
+# Bir geniş kuralın altındaki doğru kuralı gölgelemesi ancak böyle yakalanır.
+#
+# "state" içinde yazılmayan boyutlar aşağıdaki varsayılanı alır.
+# "effects_from": sonuca varmadan önce kaydı güncelleyen (continue) kurallar.
+#
+# Hedef: 60-100 test. Gerçek konuşmalarda yanlış karar görüldükçe buraya eklenir.
+
+defaults:
+  event: customer_message
+  quality: clear
+  purchase: no_signal
+  refers_to_quote: not_about_purchase
+  condition: no_condition
+  contact: no_request
+  request: no_request
+  tone: neutral
+  language: tr
+  stage: contacted
+  quote: no_quote
+  facts: incomplete
+  readiness: mid
+  fatigue: normal
+  days_left: mid
+  clarify_asked: not_yet
+  objection_tried: not_yet
+
+tests:
+
+  # ---- Temizlik ----
+  - name: "Boş mesaj yok sayılır"
+    state: { quality: empty }
+    expect: R001
+
+  - name: "Ofis dışında otomatik cevabı"
+    state: { quality: auto_reply }
+    expect: R002
+
+  # ---- İzin ----
+  - name: "“Bana hiçbir yerden yazmayın”"
+    state: { contact: stop_all }
+    expect: R101
+
+  - name: "“Alıyorum, onaylıyorum, ama sonra bana yazmayın”"
+    state: { contact: stop_all, purchase: explicit_yes, refers_to_quote: this_quote, quote: active, stage: quoted }
+    expect: R100
+
+  - name: "“Tamam alıyorum ama bir daha aramayın” — sipariş açılır, arama kanalı kapanır"
+    state: { contact: stop_channel, purchase: explicit_yes, refers_to_quote: this_quote, quote: active, stage: quoted }
+    effects_from: [R102]
+    expect: R203
+
+  - name: "“Beni aramayın” — başka bir şey demedi, satış mesajıyla karşılık verilmez"
+    state: { contact: stop_channel }
+    effects_from: [R102]
+    expect: R106
+
+  - name: "“WhatsApp'tan yazın, fiyat ne kadar?” — kanal değişir, soru yanıtlanır"
+    state: { contact: switch_channel, request: price, facts: complete }
+    effects_from: [R104]
+    expect: R303
+
+  - name: "Sinirli ve başka bir şey söylemiyor — geri çekil"
+    state: { tone: irritated }
+    expect: R103
+
+  - name: "Sinirli ama soru soruyor — soru cevapsız kalmaz"
+    state: { tone: irritated, request: question }
+    expect: R306
+
+  - name: "Sinirli ama net evet diyor — sipariş kaçmaz"
+    state: { tone: irritated, purchase: explicit_yes, refers_to_quote: this_quote, quote: active, stage: quoted }
+    expect: R203
+
+  # ---- Taahhüt ----
+  - name: "Net evet, geçerli teklif"
+    state: { purchase: explicit_yes, refers_to_quote: this_quote, quote: active, stage: quoted }
+    expect: R203
+
+  - name: "Net evet ama teklif hiç verilmedi — sipariş açılmaz, önce fiyat"
+    state: { purchase: explicit_yes, refers_to_quote: unclear }
+    expect: R204
+
+  - name: "Net evet ama teklifin süresi dolmuş"
+    state: { purchase: explicit_yes, refers_to_quote: this_quote, quote: expired, stage: quoted }
+    expect: R204
+
+  - name: "“Tamam” dedi ama aramaya mı bilete mi belli değil"
+    state: { purchase: explicit_yes, refers_to_quote: unclear, quote: active, stage: quoted }
+    expect: R205
+
+  - name: "“Evet ama 4 kişi olacağız” — eski teklifle sipariş açılmaz"
+    state: { purchase: explicit_yes, refers_to_quote: this_quote, quote: active, stage: quoted, request: change }
+    expect: R202
+
+  - name: "Siparişi olan müşteri tekrar “evet” diyor — ikinci sipariş açılmaz"
+    state: { purchase: explicit_yes, refers_to_quote: this_quote, quote: active, stage: ordered }
+    expect: R201
+
+  - name: "“Olur ama ortağıma sorayım”"
+    state: { purchase: conditional_yes, condition: approval, quote: active, stage: quoted }
+    expect: R211
+
+  - name: "“Fiyat biraz düşerse olur” — ilk kez"
+    state: { purchase: conditional_yes, condition: price, quote: active, stage: quoted }
+    expect: R212
+
+  - name: "“Fiyat biraz düşerse olur” — itiraz zaten karşılandı, ısrar edilmez"
+    state: { purchase: conditional_yes, condition: price, quote: active, stage: quoted, objection_tried: already }
+    expect: R215
+
+  - name: "“Sadece hafta sonu gelebilirsem olur”"
+    state: { purchase: conditional_yes, condition: dates, quote: active, stage: quoted }
+    expect: R213
+
+  - name: "“İstemiyorum”"
+    state: { purchase: explicit_no, quote: active, stage: quoted }
+    expect: R221
+
+  - name: "“Pek sanmıyorum” — bir kere itiraz karşılanır"
+    state: { purchase: leaning_no, quote: active, stage: quoted }
+    expect: R222
+
+  - name: "“Pek sanmıyorum” — ikinci kez, geri çekil"
+    state: { purchase: leaning_no, quote: active, stage: quoted, objection_tried: already }
+    expect: R223
+
+  # ---- Açık istek ----
+  - name: "“Şu an müsait değilim, sonra yazın”"
+    state: { contact: later }
+    expect: R301
+
+  - name: "“Sonra yazın” ve teklif açık — kapanış sorusu sorulmaz"
+    state: { contact: later, purchase: leaning_yes, quote: active, stage: quoted }
+    expect: R301
+
+  - name: "Fiyat soruyor, bilgi eksik — önce eksik bilgi"
+    state: { request: price }
+    expect: R304
+
+  - name: "Fiyat soruyor, bilgi tamam"
+    state: { request: price, facts: complete, stage: discovered }
+    expect: R303
+
+  - name: "Soru soruyor"
+    state: { request: question }
+    expect: R306
+
+  - name: "Siparişi olan müşteri soru soruyor — yanıtlanır"
+    state: { request: question, stage: ordered }
+    expect: R306
+
+  # ---- Anlaşılmayan mesaj ----
+  - name: "Bozuk yazılmış mesaj, ilk kez"
+    state: { quality: garbled }
+    expect: R401
+
+  - name: "Bozuk yazılmış mesaj, zaten soruldu — döngüye girilmez"
+    state: { quality: garbled, clarify_asked: already }
+    expect: R402
+
+  - name: "Belirsiz “olur gibi” — evet sayılmaz, netleştirilir"
+    state: { quality: ambiguous, quote: active, stage: quoted }
+    expect: R401
+
+  # ---- Satış ilerlemesi ----
+  - name: "Yeni müşteri, ilk gün"
+    state: { event: day_tick, stage: new }
+    expect: R502
+
+  - name: "Olumlu konuşuyor, teklif açık — tek kapanış sorusu"
+    state: { purchase: leaning_yes, quote: active, stage: quoted }
+    expect: R503
+
+  - name: "Olumlu konuşuyor, bilgi tamam, teklif yok"
+    state: { purchase: leaning_yes, facts: complete, stage: discovered }
+    expect: R504
+
+  - name: "Bilgi tamam, hazır, teklif verilmemiş"
+    state: { event: day_tick, facts: complete, readiness: high, stage: discovered }
+    expect: R506
+
+  - name: "Teklif verildi, müşteri sessiz"
+    state: { event: day_tick, stage: quoted, quote: active }
+    expect: R508
+
+  - name: "Yorgun müşteriye takip yapılmaz"
+    state: { event: day_tick, stage: quoted, quote: active, fatigue: high }
+    expect: R501
+
+  - name: "Siparişi olan müşteriye yeni gün mesajı gitmez"
+    state: { event: day_tick, stage: ordered, quote: active }
+    expect: R500
+
+  - name: "Kaybedilen müşteriye yeni gün mesajı gitmez"
+    state: { event: day_tick, stage: lost }
+    expect: R500B
+
+  - name: "Son günler, teklif açık"
+    state: { event: day_tick, stage: quoted, quote: active, days_left: late }
+    expect: R510
+
+  - name: "Son günler, ihtiyaç bile anlaşılmamış — baskı yapılmaz"
+    state: { event: day_tick, stage: contacted, days_left: late }
+    expect: R513
+
+  - name: "Ortağına soracaktı, süre doldu"
+    state: { event: day_tick, stage: verbal_yes, quote: active }
+    expect: R509

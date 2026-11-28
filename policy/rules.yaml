@@ -10,7 +10,75 @@
 #
 # Gün sayıları ve eşikler ilk tahmindir; değerlendirici sonuçlarına göre ayarlanacak.
 
-version: 1
+version: 2
+
+# ---------------------------------------------------------------------------
+# KAPSAM VE SEÇİM
+# ---------------------------------------------------------------------------
+# Bu tablo WhatsApp ve e-posta için geçerlidir. Sesli görüşme aşağıdaki "call" bölümüyle yönetilir.
+applies_to: [whatsapp, email]
+
+# Katman, kural numarasının ilk hanesidir (R203 → katman 2).
+selection:
+  layers_0_to_4: first_match     # kesin kural: ilk tutan uygulanır, model karışmaz
+  layer_5: model_choice          # tutan bütün kuralların aksiyonları + "wait" modele sunulur;
+                                 # model konuşmanın tamamına bakıp birini gerekçesiyle seçer
+  layer_5_fallback: first_match  # ilk sürümde ve model seçemediğinde
+  layer_9: first_match
+
+# ---------------------------------------------------------------------------
+# SESLİ GÖRÜŞME — akıcı konuşma, kesin kapılar
+# ---------------------------------------------------------------------------
+call:
+  mode: conversational           # güçlü model konuşur; tablo her turda çalıştırılmaz
+  checked_every_turn:            # kod, modelin her cümlesini göndermeden önce denetler
+    - price_only_from_quote
+    - no_guarantee
+    - stop_request_ends_call
+  order_gate: verified_yes       # görüşmede de sipariş yalnızca doğrulanmış evetle açılır
+  max_turns: 12                  # tahmin; API sınırına göre ayarlanacak
+  after_call: extract_transcript # dökümün tamamı okunur, kayıt güncellenir, katman 1-2 etkileri uygulanır
+
+# ---------------------------------------------------------------------------
+# YAYIN — kötü bir sürüm bütün müşterilere ulaşmadan durur
+# ---------------------------------------------------------------------------
+rollout:
+  canary_size: 80                # her yeni sürüm önce bu kadar müşteride çalışır
+  promote_after_rounds: 1        # bir tur sorunsuz geçerse herkese açılır
+  halt_if:                       # biri gerçekleşirse gönderim kendiliğinden durur
+    permission_errors_over: 0        # API izin ihlali döndürdüyse hemen
+    stop_request_rate_over: 0.05     # o turda yazılanların %5'inden fazlası "yazmayın" dediyse
+    guard_block_rate_over: 0.15      # taslakların %15'inden fazlası denetimden geçemediyse
+    irritated_rate_over: 0.10
+  manual_stop_file: STOP         # proje klasöründe bu adla bir dosya varsa hiçbir şey gönderilmez
+
+# ---------------------------------------------------------------------------
+# ÖĞRENME — ne kendiliğinden değişir, ne insan onayı ister, ne hiç değişmez
+# ---------------------------------------------------------------------------
+learning:
+  automatic:                     # her turdan sonra kendiliğinden güncellenir
+    - example_bank               # cevap ve sipariş getiren mesajlar örnek olur, sinirlendirenler karşı örnek
+    - lessons_in_prompt          # değerlendiricinin çıkardığı dersler ilgili müşteri tipinin promptuna eklenir
+    - variant_weights            # denenen seçeneklerden iyi sonuç veren daha çok müşteriye uygulanır
+    - extract_test_set           # sonradan yanlış anlaşıldığı ortaya çıkan mesajlar test setine eklenir
+  needs_human_approval:          # değerlendirici önerir, bir insan onaylar
+    - rules
+    - playbook
+    - prompt_templates
+  never_changes:                 # öğrenme bunlara dokunamaz
+    - layers_0_to_4
+    - limits
+    - guard
+    - order_gate
+  min_samples_per_lesson: 15     # daha az örnekten ders çıkarılmaz
+  rollback_if_worse_after_rounds: 2
+  experiments:
+    - id: first_offer_timing
+      variants: [after_discovery, after_second_reply]
+    - id: follow_up_channel
+      variants: [same_channel, other_channel]
+    - id: first_touch_channel
+      variants: [voice, whatsapp, email]
 
 # ---------------------------------------------------------------------------
 # BOYUTLAR — her alan kapalı bir listedir; model bunların dışında değer döndüremez
@@ -91,6 +159,13 @@ rules:
     effects: { not_before_days: 2 }
 
   # ---- Katman 1: izin — her şeyin önünde ----------------------------------
+  - id: R100
+    name: Alıyorum ama bana bir daha yazmayın
+    when: { contact: stop_all, purchase: explicit_yes, refers_to_quote: this_quote, quote: active }
+    effects: { close_channels: all }
+    verify: yes_check
+    do: confirm_order         # sipariş açılır; kanallar kapalı olduğu için bildirim mesajı gönderilmez
+
   - id: R101
     name: Hiçbir kanaldan yazmayın
     when: { contact: stop_all }
@@ -104,8 +179,8 @@ rules:
     continue: true            # aynı mesajda başka bir şey de söylemiş olabilir
 
   - id: R103
-    name: Sinirli ama açıkça "yazma" demedi
-    when: { tone: irritated, contact: no_request, purchase: [no_signal, leaning_no, explicit_no] }
+    name: Sinirli ama açıkça "yazma" demedi ve bir şey de sormuyor
+    when: { tone: irritated, contact: no_request, request: no_request, purchase: [no_signal, leaning_no, explicit_no] }
     effects: { fatigue: high, not_before_days: 3 }
     do: wait
 
@@ -120,6 +195,11 @@ rules:
     when: { contact: slow_down }
     effects: { cadence: halved }
     continue: true
+
+  - id: R106
+    name: Yalnızca iletişim tercihi bildirdi, başka bir şey söylemedi
+    when: { contact: [stop_channel, switch_channel, slow_down], request: no_request, purchase: no_signal }
+    do: wait                  # tercih kaydedildi; aynı gün satış mesajıyla karşılık verilmez
 
   # ---- Katman 2: taahhüt — "evet"in her türü -------------------------------
   - id: R201

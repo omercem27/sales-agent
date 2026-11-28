@@ -1,28 +1,30 @@
-# Mimari taslağı
+# Mimari
 
-Durum: **taslak.** API dokümanı henüz elimizde değil; endpoint ayrıntıları gelince `src/core/api` ve bu dosya güncellenecek. Geri kalan tasarım API'nin ayrıntısından bağımsız kurulacak şekilde yazıldı.
+Durum: **ikinci taslak.** Birinci taslağın altı zayıf noktası ve öğrenme döngüsü işlendi. API dokümanı hâlâ elimizde değil; endpoint ayrıntıları gelince `src/core/api` ve bu dosya güncellenecek.
 
 ## Tek cümleyle
 
-Model konuşur ve yorumlar; kod hatırlar, karar verir ve kuralları uygular.
+Kod çiti çizer ve hatırlar; model çitin içinde anlar, seçer ve konuşur; sistem her turdan sonra sonuçlara bakıp kendini düzeltir.
 
 ## Akış
 
-Her olay (müşteri cevabı, yeni gün) şu hattan geçer:
-
 ```mermaid
 flowchart TD
-    A[Olayları al<br/>/events, event_id tekrar kontrolü] --> B[Anla<br/>model: niyet ve bilgiler]
-    B --> C[Karar ver<br/>kod: bekle, sor, teklif, kapat]
-    C --> D[Yaz<br/>model: kanala göre mesaj]
+    A[Olayları al<br/>/events, event_id tekrar kontrolü] --> B[Anla<br/>model: sekiz boyut]
+    B --> C[Karar ver<br/>kesin kurallar, sonra model seçimi]
+    C --> D[Yaz<br/>model: rehber ve örneklerle]
     D --> E[Denetle<br/>kod: izin, rakam, onay]
     E --> F[Gönder ve CRM'e yaz<br/>tekrar güvenli kuyruk]
     C <--> DB[(Veritabanı)]
-    DB --> G[Değerlendirici<br/>model: konuşma puanı]
+    DB --> G[Değerlendirici<br/>model: konuşma ve sonuç]
     G --> H[Dashboard]
+    G -->|dersler, örnekler, seçenek ağırlıkları| D
+    G -->|kural önerileri, insan onayıyla| C
 ```
 
-## Dikkat edilecek dokuz şey
+Sesli görüşme bu hattın dışında, ayrı bir modda çalışır (bkz. 6).
+
+## Tasarım ilkeleri
 
 ### 1. API tek bir dosyanın arkasında durur
 
@@ -30,66 +32,138 @@ Organizatör API'sini yalnızca `src/core/api` bilir. Sistemin geri kalanı bizi
 
 ### 2. Veritabanı tek doğruluk kaynağıdır
 
-Agent hiçbir şeyi hafızasında tutmaz; her adımda kaydı veritabanından okur, sonucu oraya yazar. Böylece agent'ı istediğimiz an durdurup yeniden başlatabiliriz. Saat başı iyileştirme yayınlayacağımız için bu şart.
+Agent hiçbir şeyi hafızasında tutmaz; her adımda kaydı veritabanından okur, sonucu oraya yazar. Agent'ı istediğimiz an durdurup yeniden başlatabiliriz.
 
 ### 3. Her yazma işlemi önce kuyruğa girer
 
-Gönderilecek her mesaj, teklif ve sipariş önce `actions` tablosuna sabit bir anahtarla yazılır, sonra gönderilir. Anahtar içerikten türetilir (`müşteri : gün : kanal : işlem türü`) ve `Idempotency-Key` olarak kullanılır. Agent çökerse ya da istek zaman aşımına uğrarsa aynı anahtarla tekrar denenir; müşteriye çift mesaj ya da çift sipariş gitmez.
+Gönderilecek her mesaj, teklif ve sipariş önce `actions` tablosuna sabit bir anahtarla yazılır, sonra gönderilir. Anahtar içerikten türetilir (`müşteri : gün : kanal : işlem türü`) ve `Idempotency-Key` olarak kullanılır. Gün numarası kendi saatimizden değil, sunucudan alınır. Çökme ya da zaman aşımında aynı anahtarla tekrar denenir; çift mesaj ya da çift sipariş çıkmaz.
 
 ### 4. Dışarı çıkan her şey tek kapıdan geçer
 
-Mesaj gönderen tek bir fonksiyon, sipariş onaylayan tek bir fonksiyon vardır. Kurallar orada uygulanır:
+Mesaj gönderen tek bir fonksiyon, sipariş onaylayan tek bir fonksiyon vardır.
 
 | Kural | Kontrol |
 |---|---|
 | İzne saygı | Kanalın izni kapalıysa istek hiç atılmaz |
-| Fiyat sunucudan | Metindeki her rakam o müşterinin teklifinde ya da liste fiyatında bulunmalı |
+| Fiyat sunucudan | Metindeki her para tutarı o müşterinin teklifinde ya da liste fiyatında bulunmalı |
 | Garanti yok | Yatırımcı eşleşmesi için söz veren ifadeler reddedilir |
-| Onaysız sipariş yok | Sipariş için üç kanıt gerekir: geçerli teklif, müşterinin net "evet" mesajı, daha önce sipariş olmaması |
+| Onaysız sipariş yok | Üç kanıt gerekir: geçerli teklif, doğrulanmış net "evet", daha önce sipariş olmaması |
 
-Denetimden geçemeyen mesaj gönderilmez ve günlüğe nedeniyle yazılır.
+Denetim haklı mesajı engellememeli:
 
-### 5. Kararı kod verir, cümleyi model yazar
+- Rakam kontrolü para tutarlarını (para birimi taşıyan sayılar) diğer sayılardan ayırır. Kişi sayısı, tarih ve gün sayısı müşteri kaydıyla karşılaştırılır.
+- Geçemeyen taslak bir kere yeniden yazdırılır. Yine geçemezse sessiz kalınmaz, o aksiyonun güvenli şablonu gönderilir.
+- Engellenme oranı izlenir; yükselirse yayın durur (bkz. 10).
 
-Model "bugün ne yapalım" sorusuna cevap vermez. Karar, kayıttaki aşamaya ve hazır olma puanına bakan düz kurallardır. Model iki yerde çalışır: müşterinin cevabını yapılandırılmış veriye çevirirken ve verilen kararı doğal bir mesaja dökerken. Böylece "sürekli satmaya çalışma" hatası yapısal olarak engellenir ve her kararın nedeni açıklanabilir.
+### 5. Kod çiti çizer, model çitin içinde seçer
 
-Kuralların tamamı kodda değil, [policy/rules.yaml](policy/rules.yaml) dosyasında durur. Ayrıntısı aşağıda, "Kapsama" bölümünde.
+Karar iki aşamalıdır ve kuralların tamamı [policy/rules.yaml](policy/rules.yaml) dosyasındadır.
+
+| Katman | Konu | Kim karar verir |
+|---|---|---|
+| 0 | Temizlik: boş mesaj, otomatik cevap | Kod |
+| 1 | İzin: "yazmayın", "aramayın", "başka kanaldan" | Kod |
+| 2 | Taahhüt: evetin her türü, hayır | Kod |
+| 3 | Açık istek: "sonra yazın", fiyat sorusu, değişiklik | Kod |
+| 4 | Anlaşılmayan mesaj | Kod |
+| 5 | Satış ilerlemesi: keşif, teklif, takip, zamanlama | **Model, izin verilenler arasından** |
+| 9 | Varsayılan: bekle ve işaretle | Kod |
+
+Katman 0-4'te ilk tutan kural uygulanır; model karışmaz. Ceza getiren her şey buradadır.
+
+Katman 5'te kod, o müşteri için o an izin verilen aksiyonları listeler ("bekle" her zaman listededir). Model konuşmanın tamamını, müşteri tipini ve öğrenilen dersleri görür, listeden birini gerekçesiyle seçer. Model listede olmayan bir şey seçemez, sınırları aşamaz; ama "şimdi mi, yarın mı" kararını o verir. Yarışmanın asıl sorusu olan doğru anı sezmek burada çözülür.
+
+Model seçemezse ya da ilk sürümde katman 5 de ilk tutan kuralla çalışır.
 
 Müşteri aşamaları:
 
 ```
 yeni → görüşüldü → ihtiyaç anlaşıldı → teklif verildi → sözlü evet → sipariş
                                                       ↘ kaybedildi
-her aşamadan → kanal kapalı (kanal bazında)
 ```
 
-### 6. Sesli görüşme ayrı bir alt döngüdür
+### 6. Sesli görüşme ayrı bir moddur
 
-Mesaj kanallarında tek metin üretilir. Görüşmede agent tur tur konuşur; her turda aynı "anla → karar ver → yaz → denetle" hattı çalışır ve görüşmenin ne zaman biteceğine kod karar verir. Görüşme sonunda öğrenilenler kayda işlenir.
+Tablo günde tek mesaj mantığıyla çalışır; görüşme buna uymaz. Görüşmede art arda soru sorulur, itiraz anında karşılanır.
+
+- Güçlü bir model görüşmeyi akıcı yürütür. Tablo her turda çalıştırılmaz.
+- Kod, modelin her cümlesini göndermeden önce denetler: fiyat yalnızca tekliften, garanti yok, "aramayın" dendiyse görüşme biter.
+- Sipariş kapısı aynıdır: doğrulanmış evet olmadan sipariş açılmaz.
+- Görüşme bitince dökümün tamamı `extract`'ten geçer, kayıt güncellenir, katman 1-2 etkileri uygulanır.
 
 ### 7. Saat bütçesi
 
-Bir saat bir gündür ve 1000 müşteri vardır. Tur, saat dolmadan bitmelidir:
+Bir saat bir gündür ve 1000 müşteri vardır.
 
+- **Önce ölç.** İlk iş 10 müşteriyle bir turun ne kadar sürdüğünü ölçmek. 1000 müşteri planı bu sayıya göre yapılır.
 - Model çağrıları paralel ama sınırlı sayıda çalışır; limit hatasında bekleyip tekrar dener.
-- Müşteriler önceliğe göre işlenir: cevap vermiş ve sıcak olanlar önce. Süre yetmezse en düşük değerli müşteriler atlanır.
-- Sık ve basit iş (cevabı sınıflandırma) hızlı ve ucuz modele, görüşme ve teklif mesajı güçlü modele gider.
+- Müşteriler önceliğe göre işlenir: cevap vermiş ve sıcak olanlar önce. Süre yetmezse en düşük değerliler atlanır.
+- Sık ve basit iş hızlı ve ucuz modele, görüşme ve katman 5 seçimi güçlü modele gider.
+- Müşteri yazmadıysa ve tutan kural yalnızca "bekle" ise hiç model çağrısı yapılmaz.
 
 ### 8. Her karar nedeniyle kaydedilir
 
-`decisions` tablosu her müşteri için her gün neye karar verildiğini ve nedenini tutar. Değerlendirici, dashboard ve jüri sunumu aynı kayıttan beslenir. Hangi prompt sürümünün hangi mesajı ürettiği de yazılır; böylece bir değişikliğin işe yarayıp yaramadığını ölçebiliriz.
+`decisions` tablosu her müşteri için her gün hangi kuralın çalıştığını, modelin ne seçtiğini ve nedenini tutar. Hangi sürümün, hangi promptun ve hangi deney seçeneğinin o mesajı ürettiği de yazılır. Değerlendirici, dashboard ve jüri sunumu aynı kayıttan beslenir.
 
 ### 9. Gerçek API'ye dokunmadan test
 
-Sahte müşteri cevapları üreten yerel bir taklit API ve "gönderme, sadece göster" modu olur. Saatlik istek hakkını deneme için harcamayız.
+- Sahte müşteri cevapları üreten yerel bir taklit API ve "gönderme, sadece göster" modu.
+- [policy/tests.yaml](policy/tests.yaml): "şu durumda şu kural çalışmalı" testleri. Şu an 43 test var, hedef 60-100. Tablo her değiştiğinde çalışır; geniş bir kuralın doğru kuralı gölgelemesi ancak böyle yakalanır.
+- `extract` için zor mesajlardan test seti: her boyutun her değeri için Türkçe, İngilizce, karışık; temiz, yazım hatalı, yarım.
+
+### 10. Kötü sürüm herkese ulaşmadan durur
+
+Müşteriler sıfırlanamaz; hatalı bir sürümün yaktığı müşteri geri gelmez.
+
+- **Kademeli yayın:** Her yeni sürüm önce 80 müşteride bir tur çalışır, sorun yoksa herkese açılır.
+- **Otomatik durdurma:** API izin ihlali döndürürse hemen; "yazmayın" diyenlerin, sinirlenenlerin ya da denetimde engellenen taslakların oranı eşiği geçerse o turda gönderim durur.
+- **Elle durdurma:** Proje klasöründe `STOP` adlı bir dosya varsa hiçbir şey gönderilmez.
+- **Geri alma:** Her sürüm numaralıdır; önceki sürüme dönmek tek komuttur.
+
+### 11. Satış kalitesi bir dosyada tanımlıdır
+
+[policy/playbook.yaml](policy/playbook.yaml): bilet seçim kuralları, müşteri tipine göre yaklaşım, itiraz cevapları, kanal üslubu.
+
+- **Bilet seçimi kesin kuraldır.** Model seçmez; öğrenilen bilgilerden (kaç gün, kaç kişi, stand) kod seçer.
+- **Teklif anlaşılanı tekrar eder.** "3 kişi, hafta sonu için" der; yanlış anlaşıldıysa müşteri düzeltir, yanlış bilet satılmaz.
+- **Bilgi uydurulmaz.** Etkinlik hakkında rehberde ya da sunucu kataloğunda yazmayan hiçbir şey söylenmez.
+
+### 12. Sistem hatalarından öğrenir
+
+Modelin kendisi değişmez; değişen, modele verdiğimiz bilgi ve seçeneklerdir. Her turdan sonra değerlendirici konuşmaları ve sonuçları okur.
+
+**Kendiliğinden güncellenenler:**
+
+| Ne | Nasıl |
+|---|---|
+| Örnek bankası | Cevap ya da sipariş getiren mesajlar, o müşteri tipi ve aksiyon için örnek olur. Sinirlendiren ya da "yazmayın" getiren mesajlar karşı örnek olur. `compose` bunları görerek yazar. |
+| Dersler | Değerlendirici kalıpları bulur ("yatırım almış müşteriler uzun e-postaya cevap vermiyor"). En az 15 örneğe dayanan dersler ilgili müşteri tipinin promptuna eklenir. |
+| Seçenek ağırlıkları | Zamanlama ve kanal için birkaç seçenek aynı anda denenir. İyi sonuç veren seçenek sonraki turda daha çok müşteriye uygulanır. |
+| Anlama test seti | Sonradan yanlış anlaşıldığı ortaya çıkan mesajlar (ör. "evet" sayıldı, müşteri itiraz etti) test setine ve `extract` örneklerine eklenir. |
+
+**İnsan onayı isteyenler:** Karar tablosu, satış rehberi ve prompt şablonları. Değerlendirici somut öneri yazar ("R508'de bekleme süresi 2 günden 3'e çıksın, şu 22 konuşmaya göre"); biri okuyup onaylar.
+
+**Hiç değişmeyenler:** Katman 0-4, sınırlar, denetim ve sipariş kapısı. Öğrenme bunlara dokunamaz; "daha çok satış için izin kuralını gevşet" gibi bir sonuç çıkaramaz.
+
+**Güvenlik:** Öğrenilen her değişiklik yeni bir sürümdür ve 10. maddedeki kademeli yayından geçer. İki tur sonra sonuç kötüleştiyse kendiliğinden geri alınır.
+
+**Sınırı:** 21 tur ve 1000 müşteri küçük bir veri. Sipariş günler sonra geldiği için erken sinyallere bakılır (cevap oranı, ton, aşama ilerlemesi). Az örnekten ders çıkarmak gürültüyü öğrenmek olur; alt sınır bu yüzden var.
+
+### 13. Operasyon tek noktaya bağlı kalmaz
+
+- Agent'ı çalıştıran bilgisayar prizde, uyku kapalı.
+- Mekânın interneti giderse diye telefon interneti hazır.
+- Agent bir turu kaçırırsa ya da durursa haber veren bir uyarı.
+- Veritabanının kopyası her turdan sonra ekiple paylaşılır; dashboard ve değerlendirme bu kopyadan çalışabilir.
+- Aranızda kurabilen varsa küçük bir bulut sunucusu daha sağlam.
 
 ## Kapsama: bütün durumlar nasıl karşılanıyor
 
-Senaryoları tek tek saymak hiçbir zaman tamamlanmaz. Bunun yerine kapsama yapıyla sağlanır.
+Senaryoları tek tek saymak hiçbir zaman tamamlanmaz. Kapsama yapıyla sağlanır.
 
 ### Mesaj tek bir etikete değil, bağımsız boyutlara ayrılır
 
-Tek bir "niyet" alanı yetmez, çünkü müşteri aynı mesajda birden fazla şey söyler ("alıyorum ama bir daha aramayın"). `extract` her mesaj için sekiz ayrı soruyu cevaplar:
+Müşteri aynı mesajda birden fazla şey söyler ("alıyorum ama bir daha aramayın"). `extract` her mesaj için sekiz ayrı soruyu cevaplar:
 
 | Boyut | Soru | Değerler |
 |---|---|---|
@@ -104,58 +178,42 @@ Tek bir "niyet" alanı yetmez, çünkü müşteri aynı mesajda birden fazla şe
 
 Her boyut kapalı bir listedir ve her listede "belli değil" anlamına gelen bir değer vardır. Yazım hatalı, yarım ya da hiç görülmemiş bir mesaj da bu değerlerden birine düşmek zorundadır.
 
-`refers_to_quote` ayrı bir boyuttur çünkü "tamam" kelimesinin anlamı bizim son sorumuza bağlıdır: "Yarın arayayım mı?" sorusuna verilen "tamam" satın alma onayı değildir. Bu yüzden `extract` müşterinin mesajını tek başına değil, bizim son mesajımız ve geçerli teklifle birlikte okur.
+"Tamam" kelimesinin anlamı bizim son sorumuza bağlıdır. Bu yüzden `extract` müşterinin mesajını tek başına değil, bizim son mesajımız ve geçerli teklifle birlikte okur.
 
-### Karar tablosu veridir ve eksiksizdir
+### Anlama adımının güvenliği
 
-[policy/rules.yaml](policy/rules.yaml) sıralı bir kural listesidir; koşulları tutan ilk kural uygulanır. Katmanlar öncelik sırasındadır:
+- Model kararını dayandırdığı cümleyi alıntılar; kod alıntının mesajda geçtiğini doğrular.
+- Net evet, sipariş açılmadan önce ikinci ve dar bir kontrolden geçer.
+- "Yazmayın" için hem model hem kelime listesi bakar; biri yakalarsa kanal kapanır.
+- Yayına almadan önce test setinde doğruluk ölçülür. Sekiz boyutu tek çağrıda doldurmak doğruluğu düşürüyorsa izin ve satın alma boyutları ayrı çağrıya alınır.
 
-| Katman | Konu | Örnek |
-|---|---|---|
-| 0 | Temizlik | Boş mesaj, otomatik cevap |
-| 1 | İzin | "Yazmayın", "aramayın", "başka kanaldan" |
-| 2 | Taahhüt | Evetin her türü, hayır, hayıra yakın |
-| 3 | Açık istek | "Sonra yazın", fiyat sorusu, değişiklik |
-| 4 | Anlaşılmayan mesaj | Bir kere netleştir, döngüye girme |
-| 5 | Satış ilerlemesi | İlk temas, keşif, teklif, takip, son çağrı |
-| 9 | Varsayılan | Bekle ve incelemeye işaretle |
+### Tablo eksiksizdir ve ölçülür
 
-İzin katmanındaki bazı kurallar yalnızca kaydı günceller ve aramaya devam eder; iki şey birden söyleyen müşteri böyle işlenir.
+- Son kural her şeyi yakalar: karşılığı olmayan durumda agent bekler ve durumu işaretler.
+- İzin katmanındaki bazı kurallar yalnızca kaydı günceller ve aramaya devam eder; iki şey birden söyleyen müşteri böyle işlenir.
+- Boyutların rastgele 200.000 birleşiminin %0,03'ü varsayılana düşüyor (ilk sürümde %7,9).
+- Varsayılana ve `ambiguous` değerine düşen gerçek mesajlar her tur sayılır ve okunur.
 
-Son kural her şeyi yakalar: tabloda karşılığı olmayan durumda agent bekler ve durumu işaretler. Bilinmeyen durumda satışa zorlamak mümkün değildir.
-
-### Kapsama ölçülür, varsayılmaz
-
-- **Yapı kontrolü:** Motor açılışta her kuralın geçerli boyut ve değer kullandığını, her aksiyonun tanımlı olduğunu doğrular.
-- **Boşluk ölçümü:** Boyutların rastgele 200.000 birleşimi tablodan geçirildi. İlk sürümde %7,9'u varsayılana düşüyordu; eksik kurallar eklendikten sonra %0,03.
-- **Canlı izleme:** Varsayılan kurala ve `ambiguous` değerine düşen gerçek mesajlar her tur sayılır ve okunur. Tablo bu kayıtlardan büyür.
-
-Bu ölçüm tablonun her duruma **bir** cevap verdiğini gösterir, verdiği cevabın **doğru** olduğunu göstermez. Doğruluk test setiyle ve değerlendiriciyle ölçülür.
+Kapsama ölçümü tablonun her duruma **bir** cevap verdiğini gösterir, cevabın **doğru** olduğunu göstermez. Doğruluk testlerle, değerlendiriciyle ve gerçek sonuçlarla ölçülür.
 
 ### Sınırlar kuralların üstündedir
 
-Hangi kural çalışırsa çalışsın motor şunları aşmaz: müşteri başına günde bir mesaj, en çok iki teklif, teklif başına bir onay sorusu, üç cevapsız temastan sonra ara, kapalı kanala gönderim yok, müşterinin istediği tarihten önce yazmak yok.
-
-### Verimlilik
-
-- **Mesaj başına tek anlama çağrısı.** Sekiz boyut tek istekte dolar.
-- **İkinci kontrol yalnızca pahalı kararda.** Net evet ve sipariş onayı öncesinde dar bir doğrulama çağrısı çalışır; başka hiçbir yerde çalışmaz.
-- **Olay yoksa model yok.** Müşteri yazmadıysa ve karar "bekle" ise hiç çağrı yapılmaz. 1000 müşterinin çoğu çoğu gün bu durumdadır.
-- **Yazma yalnızca mesajı olan aksiyonda.** 15 aksiyonun dördü mesaj üretmez.
-- **Ortak başlangıç önbelleğe alınır.** Katalog, kurallar ve şema her çağrıda aynıdır.
+Hangi kural çalışırsa çalışsın, model ne seçerse seçsin motor şunları aşmaz: müşteri başına günde bir mesaj, en çok iki teklif, teklif başına bir onay sorusu, üç cevapsız temastan sonra ara, kapalı kanala gönderim yok, müşterinin istediği tarihten önce yazmak yok.
 
 ## Modüller ve sahipleri
 
 | Klasör | Sahip | İçerik |
 |---|---|---|
 | `src/types.ts` | Ortak | Aşağıdaki sözleşmeler; değişiklik herkese haber verilerek yapılır |
-| `src/core/` | 1 | `api`, `db`, `actions` (kuyruk), `llm` (model sarmalayıcı), `loop` |
-| `src/brain/` | 2 | `extract` (anla), `score` (hazır olma), `policy` (karar), `ticket` (bilet seçimi), `compose` (yaz), `call` (görüşme) |
+| `src/core/` | 1 | `api`, `db`, `actions` (kuyruk), `llm` (model sarmalayıcı), `loop`, `rollout` (kademeli yayın ve durdurma) |
+| `src/brain/` | 2 | `extract`, `score`, `policy` (tablo motoru), `choose` (katman 5 seçimi), `ticket`, `compose`, `call` |
 | `policy/rules.yaml` | 2 | Karar tablosu; değişiklik 3 ile birlikte gözden geçirilir |
-| `prompts/` | 2 | Kanal promptları, sürüm numaralı |
+| `policy/playbook.yaml` | 2 | Satış rehberi |
+| `prompts/` | 2 | Prompt şablonları, sürüm numaralı |
 | `src/guard/` | 3 | `consent`, `numbers`, `claims`, `order` |
-| `eval/` | 3 | Taklit API, test senaryoları, değerlendirici |
-| `dashboard/` | 4 | Veritabanını yalnızca okur |
+| `policy/tests.yaml`, `eval/` | 3 | Tablo testleri, taklit API, anlama test seti, değerlendirici |
+| `src/learn/` | 3 | Örnek bankası, dersler, seçenek ağırlıkları, öneri üretimi |
+| `dashboard/` | 4 | Veritabanını yalnızca okur; kural önerilerinin onay ekranı da burada |
 
 ## Modüller arası sözleşme
 
@@ -166,22 +224,26 @@ Dört kişinin paralel çalışabilmesi için önce bunlarda anlaşmak gerekiyor
 type Lead = {
   id: string;
   region: "US" | "EU_UK" | "OTHER";
+  segment?: "funded" | "growing" | "early" | "time_limited";  // playbook.yaml
   stage: "new" | "contacted" | "discovered" | "quoted" | "verbal_yes" | "ordered" | "lost";
-  facts: {                    // extract doldurur
+  facts: {
     budget?: string;
     availableDays?: number;
     teamSize?: number;
     wantsBooth?: boolean;
     objections: string[];
   };
-  readiness: number;          // 0-100, score hesaplar
+  readiness: "low" | "mid" | "high";
+  fatigue: "normal" | "high";
   consent: { voice: boolean; whatsapp: boolean; email: boolean };
+  notBefore?: number;         // bu günden önce yazılmaz
   offersMade: number;
   activeQuoteId?: string;
   orderId?: string;
+  variants: Record<string, string>;  // hangi deneyde hangi seçenek
 };
 
-// brain/extract çıktısı — değer listeleri policy/rules.yaml'daki "dimensions" ile aynıdır
+// brain/extract çıktısı — değer listeleri rules.yaml'daki "dimensions" ile aynıdır
 type Understanding = {
   quality: "clear" | "ambiguous" | "garbled" | "empty" | "auto_reply" | "off_topic";
   purchase: "explicit_yes" | "conditional_yes" | "leaning_yes" | "no_signal" | "leaning_no" | "explicit_no";
@@ -196,21 +258,39 @@ type Understanding = {
   evidence: { purchase?: string; contact?: string };  // mesajdan birebir alıntı; kod doğrular
 };
 
-// brain/policy çıktısı
+// brain/policy + brain/choose çıktısı
 type Decision = {
   ruleId: string;             // rules.yaml'daki kural, ör. "R203"
   action: string;             // rules.yaml'daki "actions" listesinden
-  effects: Record<string, unknown>;  // kayıtta yapılacak güncellemeler
+  chosenBy: "rule" | "model"; // katman 5'te model seçtiyse "model"
+  allowed?: string[];         // modele sunulan seçenekler
+  effects: Record<string, unknown>;
   channel?: "voice" | "whatsapp" | "email";
   ticketType?: string;
   reason: string;             // decisions tablosuna yazılır
 };
 
 // brain/compose çıktısı, guard girdisi
-type Draft = { leadId: string; channel: Decision["channel"]; text: string; promptVersion: string };
+type Draft = {
+  leadId: string;
+  channel: Decision["channel"];
+  text: string;
+  promptVersion: string;
+  examplesUsed: string[];     // örnek bankasından hangileri kullanıldı
+};
 
 // guard çıktısı
 type GuardResult = { ok: true } | { ok: false; rule: string; detail: string };
+
+// learn çıktısı
+type Lesson = {
+  id: string;
+  segment?: Lead["segment"];
+  situation: string;          // hangi durumda
+  finding: string;            // ne görüldü
+  sampleSize: number;
+  status: "active" | "proposed" | "rejected" | "rolled_back";
+};
 ```
 
 ## Veritabanı tabloları
@@ -223,20 +303,43 @@ type GuardResult = { ok: true } | { ok: false; rule: string; detail: string };
 | `quotes` | Sunucudan gelen teklifler |
 | `orders` | Onaylanan siparişler ve dayandığı kanıt |
 | `actions` | Gönderim kuyruğu ve idempotency anahtarları |
-| `decisions` | Günlük kararlar ve nedenleri |
+| `decisions` | Günlük kararlar, seçenekler ve nedenleri |
 | `evals` | Değerlendirici puanları |
+| `examples` | Örnek bankası: iyi ve kötü mesajlar |
+| `lessons` | Çıkarılan dersler ve kural önerileri |
+| `experiments` | Deney seçenekleri ve tur bazında sonuçları |
+| `releases` | Sürümler, kademeli yayın durumu, durdurma kayıtları |
 
 ## Yapım sırası
 
-1. **İskelet:** `api`, `db`, `actions` ve tek bir müşteriyle üç kanalı geçen en basit akış. Üç kanal çalışmadan başka hiçbir şeye geçilmez.
-2. **Kurallar:** `guard` dört kontrolüyle devreye girer.
-3. **Zekâ:** `extract`, `score`, `policy` basit sürümleriyle bağlanır.
-4. **Ölçek:** 1000 müşteri, paralel çalışma, saat bütçesi.
-5. **Öğrenme:** Değerlendirici ve dashboard; saat saat ayar.
+Önce güvenli ve çalışan bir şey yayında olur; zekâ sonra saat saat eklenir.
+
+**Sürüm 0 — sayaç başlamadan yayında olmalı**
+
+1. `api`, `db`, `actions` ve tek bir müşteriyle üç kanalı geçen en basit akış. Üç kanal çalışmadan başka hiçbir şeye geçilmez.
+2. 10 müşteriyle süre ölçümü.
+3. `guard` dört kontrolüyle, `rollout` kademeli yayın ve durdurmayla.
+4. `extract` ve tablo motoru; katman 5 ilk tutan kuralla. Tablo testleri geçiyor.
+
+**Sürüm 1 — ilk turlar dönerken**
+
+5. Katman 5'te model seçimi (`choose`).
+6. Sesli görüşme modu.
+7. Satış rehberi katalogla doldurulur; `compose` müşteri tipine göre yazar.
+
+**Sürüm 2 — veri biriktikçe**
+
+8. Değerlendirici, örnek bankası ve dersler.
+9. Deneyler ve seçenek ağırlıkları.
+10. Dashboard ve kural önerilerinin onay ekranı.
+
+**Geride kalırsak ilk vazgeçilecekler:** deneyler, onay ekranı, dashboard süslemesi. **Asla vazgeçilmeyecekler:** üç kanal, denetim, kademeli yayın.
 
 ## API dokümanı gelince netleşecekler
 
 - `/events` çekilerek mi okunuyor, yoksa bize mi gönderiliyor?
-- `/simulations` görüşmesi tek istekte mi dönüyor, tur tur mu ilerliyor?
+- `/simulations` görüşmesi tek istekte mi dönüyor, tur tur mu ilerliyor? Tur ve süre sınırı var mı?
 - İzin durumu `/policies` üzerinden mi, müşteri kaydından mı okunuyor?
-- İstek limiti ve gün sayacı nasıl işliyor?
+- İstek limiti müşteri başına mı, takım başına mı? Gün numarası sunucudan okunabiliyor mu?
+- Katalog, liste fiyatları ve indirim kodları hangi endpoint'ten geliyor? Teklifin geçerlilik süresi var mı?
+- İhlalleri ve puanımızı tur içinde görebiliyor muyuz? Öğrenme döngüsünün neye bakabileceği buna bağlı.

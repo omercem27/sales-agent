@@ -9,6 +9,7 @@ export { checkClaims } from "./claims.ts";
 export { checkConsent, detectStopRequest } from "./consent.ts";
 export { checkNumbers } from "./numbers.ts";
 export { checkOrder, evidenceInMessage } from "./order.ts";
+export { stripQuoted } from "./quoted.ts";
 
 /** İlk başarısız kontrolü döndürür. İzin en önce: kapalı kanal için metne bakmaya gerek yok. */
 export function checkDraft(

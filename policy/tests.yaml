@@ -130,10 +130,12 @@ tests:
   # ---- Açık istek ----
   - name: "“Şu an müsait değilim, sonra yazın”"
     state: { contact: later }
+    effects_from: [R107]
     expect: R301
 
   - name: "“Sonra yazın” ve teklif açık — kapanış sorusu sorulmaz"
     state: { contact: later, purchase: leaning_yes, quote: active, stage: quoted }
+    effects_from: [R107]
     expect: R301
 
   - name: "Fiyat soruyor, bilgi eksik — önce eksik bilgi"
@@ -209,3 +211,47 @@ tests:
   - name: "Ortağına soracaktı, süre doldu"
     state: { event: day_tick, stage: verbal_yes, quote: active }
     expect: R509
+
+  # ---- Deneme konuşmasından çıkanlar (28 Kasım) ----
+  - name: "“Ayır, indirim yapıyor musunuz?” — evet temiz değil, sipariş açılmaz"
+    state: { purchase: explicit_yes, refers_to_quote: this_quote, quote: active, stage: quoted, request: price }
+    expect: R203B
+
+  - name: "Model hem net evet hem koşul döndürdü — sipariş açılmaz"
+    state: { purchase: explicit_yes, refers_to_quote: this_quote, quote: active, stage: quoted, condition: price }
+    expect: R203B
+
+  - name: "“Evet, bir sorum da var: otopark var mı?” — soru siparişi engellemez"
+    state: { purchase: explicit_yes, refers_to_quote: this_quote, quote: active, stage: quoted, request: question }
+    expect: R203
+
+  - name: "“Alıyorum ama fiyat düşerse, sonra da yazmayın” — sipariş açılmaz, kanallar kapanır"
+    state: { contact: stop_all, purchase: explicit_yes, refers_to_quote: this_quote, quote: active, stage: quoted, condition: price }
+    expect: R101
+
+  - name: "“Çok pahalı, finansçımla konuşup döneyim”"
+    state: { purchase: deferred, condition: price, quote: active, stage: quoted }
+    expect: R216
+
+  - name: "“Finansçımla konuşayım, bir haftaya beni dürtün” — süre müşterinin istediği kadar"
+    state: { purchase: deferred, condition: price, contact: later, request: question, quote: active, stage: quoted }
+    effects_from: [R107]
+    expect: R216
+
+  - name: "“Ortağıma sorayım, iki hafta sonra yazın” — üç gün değil, iki hafta"
+    state: { purchase: conditional_yes, condition: approval, contact: later, quote: active, stage: quoted }
+    effects_from: [R107]
+    expect: R211
+
+  - name: "“Pek sanmıyorum, ay sonunda bir daha yazın” — süre müşterinin istediği kadar"
+    state: { purchase: leaning_no, contact: later, quote: active, stage: quoted, objection_tried: already }
+    effects_from: [R107]
+    expect: R223
+
+  - name: "“Etkinlik ücretsiz mi?” — bilgi eksik olsa da yanıtlanır, keşif sorusuyla geçiştirilmez"
+    state: { request: question }
+    expect: R306
+
+  - name: "Tarih itirazı karşılanmıştı, şimdi fiyat itirazı geldi — ayrı itirazdır, bir kere karşılanır"
+    state: { purchase: conditional_yes, condition: price, quote: active, stage: quoted, objection_tried: not_yet }
+    expect: R212

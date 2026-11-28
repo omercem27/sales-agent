@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { parse } from "yaml";
 import { applyLimits, type Counters, decide, loadPolicy, type State, validatePolicy } from "./policy.ts";
+import { KNOWN_EFFECTS } from "./state.ts";
 
 const policy = loadPolicy();
 const suite = parse(
@@ -18,45 +19,71 @@ describe("karar tablosu yapısı", () => {
     assert.deepEqual(validatePolicy(policy), []);
   });
 
+  test("kuralların kullandığı her etki kodda tanımlı", () => {
+    const used = new Set(policy.rules.flatMap((r) => Object.keys(r.effects ?? {})));
+    const unknown = [...used].filter((name) => !KNOWN_EFFECTS.includes(name));
+    assert.deepEqual(unknown, []);
+  });
+
   test("test varsayılanları bütün boyutları kapsıyor", () => {
     assert.deepEqual(Object.keys(suite.defaults).sort(), Object.keys(policy.dimensions).sort());
   });
 
-  test("her kural en az bir durumda çalışıyor ve boşluk %1'in altında", () => {
-    const dims = Object.entries(policy.dimensions);
-    const neutral: State = {
-      quality: "clear",
-      purchase: "no_signal",
-      refers_to_quote: "not_about_purchase",
-      condition: "no_condition",
-      contact: "no_request",
-      request: "no_request",
-      tone: "neutral",
-    };
-    // Tekrarlanabilir sözde rastgele sayı üreteci (mulberry32).
-    let seed = 7;
-    const random = () => {
-      seed = (seed + 0x6d2b79f5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
+  const dims = Object.entries(policy.dimensions);
+  const neutral: State = {
+    quality: "clear",
+    purchase: "no_signal",
+    refers_to_quote: "not_about_purchase",
+    condition: "no_condition",
+    contact: "no_request",
+    request: "no_request",
+    tone: "neutral",
+  };
+  // Tekrarlanabilir sözde rastgele sayı üreteci (mulberry32).
+  let seed = 7;
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pick = (values: string[]) => values[Math.floor(random() * values.length)];
+  /** Rastgele bir durum; `fixed` içindeki boyutlar verilen değerlerden seçilir. */
+  const randomState = (fixed: Record<string, string | string[]> = {}): State => {
+    const state: State = {};
+    for (const [dim, values] of dims) state[dim] = pick(values);
+    // Yeni gün olayında müşteri mesajı yoktur.
+    if ((fixed.event ?? state.event) === "day_tick") Object.assign(state, neutral);
+    for (const [dim, wanted] of Object.entries(fixed)) state[dim] = pick([wanted].flat());
+    return state;
+  };
+  const firedBy = (state: State) => {
+    const d = decide(policy, state);
+    return [d.ruleId, ...d.effects.map((e) => e.ruleId)];
+  };
 
-    const hits = new Map<string, number>();
+  test("her kural ulaşılabilir: üstündeki kurallar onu tamamen gölgelemiyor", () => {
+    // Kuralın kendi koşulları sabitlenir, diğer boyutlar rastgele denenir.
+    // Nadir kurallar da şansa kalmadan sınanır.
+    const unreachable = policy.rules
+      .filter((rule) => {
+        // En nadir kural kabaca 5.000 denemede bir tutuyor; 50.000 deneme şansı devreden çıkarır.
+        for (let i = 0; i < 50_000; i++) {
+          if (firedBy(randomState(rule.when)).includes(rule.id)) return false;
+        }
+        return true;
+      })
+      .map((rule) => rule.id);
+    assert.deepEqual(unreachable, []);
+  });
+
+  test("varsayılan kurala düşen durumlar %1'in altında", () => {
     const total = 100_000;
+    let defaults = 0;
     for (let i = 0; i < total; i++) {
-      const state: State = {};
-      for (const [dim, values] of dims) state[dim] = values[Math.floor(random() * values.length)];
-      // Yeni gün olayında müşteri mesajı yoktur.
-      if (state.event === "day_tick") Object.assign(state, neutral);
-      const d = decide(policy, state);
-      hits.set(d.ruleId, (hits.get(d.ruleId) ?? 0) + 1);
-      for (const e of d.effects) hits.set(e.ruleId, (hits.get(e.ruleId) ?? 0) + 1);
+      if (decide(policy, randomState()).ruleId === "R999") defaults++;
     }
-
-    const never = policy.rules.map((r) => r.id).filter((id) => !hits.has(id));
-    assert.deepEqual(never, [], "hiç çalışmayan kurallar");
-    assert.ok((hits.get("R999") ?? 0) / total < 0.01, "varsayılana düşen durumlar %1'i geçti");
+    assert.ok(defaults / total < 0.01, `varsayılana düşen: %${((100 * defaults) / total).toFixed(2)}`);
   });
 });
 
@@ -147,11 +174,13 @@ describe("sınırlar", () => {
     assert.equal(limit("requote", 3, { offersMade: 2, event: "customer_message" }).sendMessage, true);
   });
 
-  test("kapanış sorusu teklif başına bir kere", () => {
+  test("kapanış sorusu: teklifteki soru ve en çok bir hatırlatma", () => {
     assert.equal(
-      limit("ask_confirmation", 5, { confirmationAsksForQuote: 1 }).blockedBy,
+      limit("ask_confirmation", 5, { confirmationAsksForQuote: 2 }).blockedBy,
       "confirmation_asks_per_quote",
     );
+    // Teklif mesajındaki kapanış sorusundan sonra bir hatırlatmaya izin var.
+    assert.equal(limit("ask_confirmation", 5, { confirmationAsksForQuote: 1 }).sendMessage, true);
   });
 
   test("üç cevapsız temastan sonra ara verilir", () => {

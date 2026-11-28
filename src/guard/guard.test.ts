@@ -6,6 +6,7 @@ import { detectStopRequest } from "./consent.ts";
 import { checkDraft } from "./index.ts";
 import { checkNumbers, findMoney, findPercents, parseAmount } from "./numbers.ts";
 import { checkOrder, evidenceInMessage, type OrderRequest } from "./order.ts";
+import { stripQuoted } from "./quoted.ts";
 
 describe("rakam denetimi", () => {
   test("tutar yazımları", () => {
@@ -112,6 +113,25 @@ describe("yazmayın kelime ağı", () => {
     }
   });
 
+  test("Almanca, Fransızca ve Felemenkçe istekler", () => {
+    const cases: [string, "all" | "channel"][] = [
+      ["Bitte nicht mehr schreiben", "channel"],
+      ["Keine Anrufe mehr bitte", "channel"],
+      ["Hören Sie auf mich anzurufen", "channel"],
+      ["Ich möchte mich abmelden", "all"],
+      ["Lassen Sie mich in Ruhe", "all"],
+      ["Ne m'appelez plus", "channel"],
+      ["Arrêtez de m'écrire", "channel"],
+      ["Je veux me désabonner", "all"],
+      ["Bel me niet meer", "channel"],
+      ["Stop met mailen", "channel"],
+      ["Ik wil me uitschrijven", "all"],
+    ];
+    for (const [text, scope] of cases) {
+      assert.equal(detectStopRequest(text)?.scope, scope, text);
+    }
+  });
+
   test("benzer görünen ama istek olmayan cümleler", () => {
     for (const text of [
       "Bana yazmanızı rica ederim",
@@ -120,6 +140,9 @@ describe("yazmayın kelime ağı", () => {
       "Can I stop by your booth?",
       "Nonstop toplantıdayım, akşam yazın",
       "Tamam, bilgileri bekliyorum",
+      "Können Sie mir bitte schreiben?",
+      "Vous pouvez m'appeler demain",
+      "U mag me morgen bellen",
     ]) {
       assert.equal(detectStopRequest(text), null, text);
     }
@@ -139,9 +162,12 @@ describe("sipariş kapısı", () => {
     lead: { id: "l1" },
     quote,
     customerMessage: "Tamam, 3 kişi için hafta sonu biletini onaylıyorum.",
+    ourRecentMessages: [],
     understanding: {
       purchase: "explicit_yes",
       refersToQuote: "this_quote",
+      requests: [],
+      conditions: [],
       evidence: { purchase: "hafta sonu biletini onaylıyorum" },
     },
     yesVerified: true,
@@ -163,6 +189,10 @@ describe("sipariş kapısı", () => {
       ["teklif süresi dolmuş", { ...valid, quote: { ...quote, status: "expired" } }],
       ["belki dedi", withUnderstanding({ purchase: "leaning_yes" })],
       ["koşullu evet", withUnderstanding({ purchase: "conditional_yes" })],
+      ["erteledi", withUnderstanding({ purchase: "deferred" })],
+      ["aynı mesajda değişiklik istiyor", withUnderstanding({ requests: ["change"] })],
+      ["aynı mesajda fiyat soruyor", withUnderstanding({ requests: ["price"] })],
+      ["evet bir koşula bağlı", withUnderstanding({ conditions: ["approval"] })],
       ["neye evet belli değil", withUnderstanding({ refersToQuote: "unclear" })],
       ["alıntı mesajda yok", withUnderstanding({ evidence: { purchase: "kesinlikle alıyorum" } })],
       ["alıntı boş", withUnderstanding({ evidence: {} })],
@@ -173,9 +203,51 @@ describe("sipariş kapısı", () => {
     }
   });
 
+  test("evetle birlikte sıradan bir soru sormak siparişi engellemez", () => {
+    assert.deepEqual(checkOrder(withUnderstanding({ requests: ["question"] })), { ok: true });
+  });
+
+  test("onay kanıtı müşterinin alıntıladığı bizim mesajımızda aranmaz", () => {
+    const ours = "Hafta sonu bileti 1500 USD. Bu teklifi onaylıyor musunuz?";
+    const request: OrderRequest = {
+      ...valid,
+      customerMessage: `${ours}\n\nbiraz düşüneyim`,
+      ourRecentMessages: [ours],
+      understanding: { ...valid.understanding, evidence: { purchase: "teklifi onaylıyor" } },
+    };
+    assert.equal(checkOrder(request).ok, false);
+    // Aynı kanıt müşterinin kendi cümlesindeyse geçer.
+    assert.equal(
+      checkOrder({ ...request, customerMessage: `${ours}\n\nevet, teklifi onaylıyorum` }).ok,
+      true,
+    );
+  });
+
   test("alıntı karşılaştırması büyük harf, boşluk ve tırnak farkını tolere eder", () => {
     assert.equal(evidenceInMessage("  “ONAYLIYORUM” ", "Evet,  onaylıyorum."), true);
     assert.equal(evidenceInMessage("onaylıyorum", "Onaylamıyorum."), false);
+  });
+});
+
+describe("alıntı ayıklama", () => {
+  const ours = "Merhaba, Global Connect ekibinden yazıyorum. Bu teklifi iki kişi için onaylıyor musunuz?";
+
+  test("bizim cümlelerimiz çıkar, müşterinin sözleri kalır", () => {
+    assert.equal(stripQuoted(`${ours}\n\nçok pahalı, düşüneyim`, [ours]), "çok pahalı, düşüneyim");
+  });
+
+  test("satır sonu ve boşluk farkı olsa da eşleşir", () => {
+    const quoted = "Bu teklifi iki   kişi için\nonaylıyor musunuz?";
+    assert.equal(stripQuoted(`${quoted} evet`, [ours]), "evet");
+  });
+
+  test('">" ile başlayan alıntı satırları çıkar', () => {
+    assert.equal(stripQuoted("> Onaylıyor musunuz?\nhayır", []), "hayır");
+  });
+
+  test("alıntı yoksa metin değişmez; kısa ortak kelimeler silinmez", () => {
+    assert.equal(stripQuoted("Evet, onaylıyorum.", [ours]), "Evet, onaylıyorum.");
+    assert.equal(stripQuoted("Merhaba, kimsiniz?", ["Merhaba. Nasılsınız?"]), "Merhaba, kimsiniz?");
   });
 });
 

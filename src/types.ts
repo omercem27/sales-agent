@@ -4,6 +4,8 @@
 
 export type Channel = "voice" | "whatsapp" | "email";
 
+export type Day = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
 export type Stage =
   | "new"
   | "contacted"
@@ -13,10 +15,18 @@ export type Stage =
   | "ordered"
   | "lost";
 
+/** Satın almanın önündeki engel ya da evetin bağlı olduğu şey. */
+export type Condition = "price" | "approval" | "dates" | "team_size" | "travel" | "needs_info" | "other";
+
+/** Müşterinin bizden şu an istediği şey. */
+export type Request = "question" | "price" | "change" | "callback" | "other";
+
 export type Facts = {
   budget?: string;
-  availableDays?: number;
+  /** Müşterinin gelebileceği günler. Sayı değil, hangi günler: bilet seçimi buna bakar. */
+  availableDays?: Day[];
   teamSize?: number;
+  /** Müşteri bahsetmedikçe "hayır" sayılır; ayrıca sorulmaz. */
   wantsBooth?: boolean;
   objections: string[];
 };
@@ -31,11 +41,19 @@ export type Lead = {
   readiness: "low" | "mid" | "high";
   fatigue: "normal" | "high";
   consent: Record<Channel, boolean>;
-  /** Bu günden önce biz yazmayız. */
+  preferredChannel?: Channel;
+  cadence: "normal" | "halved";
+  /** Bu günden önce biz yazmayız. Kurallar bu tarihi ileri alabilir, geri alamaz. */
   notBefore?: number;
+  /** Daha önce karşılanan itiraz türleri; her tür en çok bir kere karşılanır. */
+  objectionsHandled: Condition[];
+  /** Son belirsiz mesaj için netleştirme sorusu soruldu mu? */
+  clarifyAsked: boolean;
   offersMade: number;
   activeQuoteId?: string;
   orderId?: string;
+  /** Tabloda karşılığı bulunmayan bir duruma düştü; bir insan baksın. */
+  needsReview: boolean;
   /** Hangi deneyde hangi seçenek. */
   variants: Record<string, string>;
 };
@@ -47,23 +65,22 @@ export type Understanding = {
     | "explicit_yes"
     | "conditional_yes"
     | "leaning_yes"
+    | "deferred"
     | "no_signal"
     | "leaning_no"
     | "explicit_no";
   refersToQuote: "this_quote" | "unclear" | "not_about_purchase";
-  condition:
-    | "no_condition"
-    | "price"
-    | "approval"
-    | "dates"
-    | "team_size"
-    | "travel"
-    | "needs_info"
-    | "other";
+  /** Liste: müşteri tek mesajda birden fazla engel söyleyebilir ("pahalı, ortağıma da sorayım"). */
+  conditions: Condition[];
   contact: "no_request" | "later" | "switch_channel" | "slow_down" | "stop_channel" | "stop_all";
   /** "iki hafta sonra" → 14 */
   contactWhenDays?: number;
-  request: "no_request" | "question" | "price" | "change" | "callback" | "other";
+  /** "WhatsApp'tan yazın" → whatsapp */
+  requestedChannel?: Channel;
+  /** Liste: müşteri tek mesajda birden fazla şey isteyebilir ("ayır, indirim var mı"). */
+  requests: Request[];
+  /** Müşterinin cevap bekleyen soruları; hangi karar çıkarsa çıksın mesajda yanıtlanır. */
+  questions: string[];
   tone: "positive" | "neutral" | "irritated";
   language: "tr" | "en" | "mixed";
   facts: Partial<Facts>;
@@ -91,6 +108,8 @@ export type Decision = {
   allowed: string[];
   /** Sırayla uygulanacak kayıt güncellemeleri. */
   effects: { ruleId: string; effects: Record<string, unknown> }[];
+  /** Mesajda mutlaka yanıtlanacak müşteri soruları. */
+  mustAnswer: string[];
   /** Sipariş gibi kararlardan önce çalışması gereken ek doğrulama. */
   verify?: string;
   channel?: Channel;

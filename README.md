@@ -19,6 +19,7 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 |---|---|
 | `npm test` | Bütün testler: karar tablosu senaryoları, sınırlar, denetim |
 | `npm run policy:check` | Karar tablosunun katman katman özeti |
+| `npm run decide -- '{"purchase":"deferred"}'` | Tek bir durumu elle dene: hangi kural çalışıyor |
 
 `policy/rules.yaml` ya da `policy/tests.yaml` dosyasını her değiştirdiğinde `npm test` çalıştır.
 
@@ -32,6 +33,10 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 | `policy/tests.yaml` | Karar tablosu testleri, düz cümlelerle |
 | `policy/playbook.yaml` | Satış rehberi (iskelet) |
 | `src/brain/policy.ts` | Karar tablosunu çalıştıran motor |
+| `src/brain/state.ts` | Müşteri kaydını tabloya bağlar, kuralların etkilerini uygular |
+| `src/brain/ticket.ts` | Bilet seçimi |
+| `src/brain/conversation.test.ts` | Gerçek bir deneme konuşmasının çok adımlı testi |
+| `eval/extract-cases.yaml` | Anlama test seti: gerçek müşteri mesajları ve beklenen sonuçlar |
 | `src/guard/` | Gönderim öncesi denetim ve sipariş kapısı |
 
 ## Kurallar

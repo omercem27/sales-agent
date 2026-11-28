@@ -13,15 +13,13 @@ version: 0
 tickets:
   catalog: API_KATALOG          # bilet tipleri, kapsadıkları, kişi sınırları
   required_facts:               # bunlar bilinmeden teklif istenmez (facts: complete)
-    - available_days            # kaç gün gelebilir
+    - available_days            # HANGİ günler gelebilir; sayı değil (pazartesi-salı, hafta sonu bileti değildir)
     - team_size                 # kaç kişi
-    - wants_booth               # stand açmak istiyor mu
-  selection:                    # yukarıdan aşağıya ilk tutan; değerler katalogla doğrulanacak
-    - if: { wants_booth: true }
-      choose: API_KATALOG       # stand içeren bilet
-    - if: { available_days_at_most: 2 }
-      choose: API_KATALOG       # hafta sonu bileti
-    - otherwise: API_KATALOG    # tam hafta bileti
+  optional_facts:
+    wants_booth: false          # müşteri bahsetmedikçe "hayır" sayılır; ayrıca sorulmaz
+  # Seçim kuralı (src/brain/ticket.ts): müşterinin gelebileceği BÜTÜN günleri kapsayan en dar bilet.
+  # Stand isteyene yalnızca stand içeren, istemeyene yalnızca içermeyen biletler bakılır.
+  # Uyan bilet yoksa tahmin edilmez; müşteriye sorulur.
   restate_before_offer: true    # teklif mesajı anlaşılan bilgiyi tekrar eder ("3 kişi, hafta sonu için");
                                 # müşteri yanlışsa düzeltir, yanlış bilet satılmaz
 
@@ -85,6 +83,9 @@ always:
   - Bir mesajda en çok bir soru.
   - Önceki mesajda sorulan satış sorusunu tekrarlama.
   - Müşterinin daha önce söylediği bilgiyi yeniden sorma.
+  - Müşterinin sorduğu her soruyu yanıtla; karar ne olursa olsun soru cevapsız kalmaz.
+  - Müşterinin vermediği bir tarihi ya da günü varsayma.
+  - Toplam hesaplama. İki kişilik fiyat, tek kişilik fiyatın iki katı diye yazılmaz; sunucudan istenir.
 never:
   - Sunucudan gelmeyen bir fiyat, indirim ya da tarih.
   - Garanti, kesinlik ya da sonuç vaadi.

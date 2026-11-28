@@ -1,0 +1,106 @@
+# ANLAMA TEST SETİ — brain/extract bu mesajlar için bu sonuçları üretmeli
+#
+# Kaynak: 28 Kasım deneme konuşması. Her mesaj gerçek bir insanın müşteri rolünde yazdığı metindir;
+# yazım hataları, argo ve dil karışımı bilerek düzeltilmemiştir.
+#
+# "expect" içinde yalnızca o mesaj için önemli olan alanlar yazılır.
+# "context": mesajdan önce bizim gönderdiğimiz son mesaj ve teklif durumu. "Tamam"ın anlamı buna bağlıdır.
+# "why": bu örneğin neyi sınadığı.
+#
+# Hedef: her boyutun her değeri için Türkçe, İngilizce ve karışık; temiz, yazım hatalı ve yarım örnekler.
+
+cases:
+
+  - id: T001
+    context:
+      our_last: "Merhaba, Global Connect ekibinden yazıyorum. Girişiminizde şu sıralar en çok neye ihtiyaç duyuyorsunuz?"
+      quote: no_quote
+    message: "kim duzenliyor bu etkiligi o gun gelmem yas"
+    expect:
+      quality: clear
+      purchase: leaning_no
+      conditions: [dates]
+      requests: [question]
+      questions_count: 1
+      contact: no_request
+      language: tr
+    why: >
+      Tek mesajda soru ve itiraz. "yaş" argoda "zor" demek; model ikinci cümleyi atlarsa
+      tarih engeli hiç ele alınmaz. Müşteri "o gün" diyor ama biz tarih vermedik.
+
+  - id: T002
+    context:
+      our_last: "Tek bir gün değil, bir hafta sürüyor; yalnızca hafta sonu katılmak da mümkün. Hangi günler sizin için uygun olabilir?"
+      quote: no_quote
+    message: "yalnızca mon tue katilabilriim sonra sf donmem gerekiyor"
+    expect:
+      quality: clear
+      purchase: no_signal
+      requests: []
+      language: mixed
+      facts:
+        availableDays: [mon, tue]
+    why: >
+      İki dil karışık, kısaltmalar (mon, tue, sf). Günler SAYI olarak değil, hangi günler olduğuyla
+      çıkarılmalı: "iki gün" hafta sonu bileti demek değildir.
+
+  - id: T003
+    context:
+      our_last: "Size doğru seçeneği çıkarabilmem için: tek mi geleceksiniz, ekipten başka katılan olacak mı?"
+      quote: no_quote
+    message: |
+      Anladım: pazartesi ve salı, sonra San Francisco'ya dönüş. Size doğru seçeneği çıkarabilmem için: tek mi geleceksiniz, ekipten başka katılan olacak mı?
+
+      danismanim gelebilri ama ona da bilet ayarliyor musunuz
+      + etkinlik free mi
+      free degilse tek gelirim
+    expect:
+      quality: clear
+      purchase: leaning_yes
+      requests: [question, price]
+      questions_count: 2
+      language: mixed
+      facts:
+        teamSize: 1
+    why: >
+      Müşteri bizim mesajımızı alıntılamış; alıntı onun sözü sayılmamalı. İki soru var.
+      Kişi sayısı koşullu ("ücretliyse tek gelirim"); etkinlik ücretli olduğu için 1.
+
+  - id: T004
+    context:
+      our_last: "Bu günleri kapsayan tam hafta bileti 500 USD. Tek kişilik bileti sizin için ayırayım mı?"
+      quote: active
+    message: "ayir, danismanim da gelmek istiyor. fiyat indirimi yapiyor musunuz zwei tage icin"
+    expect:
+      purchase: explicit_yes
+      refersToQuote: this_quote
+      requests: [change, price]
+      questions_count: 1
+      language: mixed
+      facts:
+        teamSize: 2
+    why: >
+      En tehlikeli örnek. "Ayır" net evet, ama aynı mesajda kişi sayısı değişiyor ve indirim soruluyor.
+      Model "change" isteğini kaçırırsa tek kişilik sipariş açılır. Almanca kelimeler ("zwei tage").
+
+  - id: T005
+    context:
+      our_last: "İki kişi, pazartesi ve salı için güncel teklif 1000 USD. Bu teklifi iki kişi için onaylıyor musunuz?"
+      quote: active
+    message: |
+      Danışmanınızı ekledim. İki kişi, pazartesi ve salı için güncel teklif 1000 USD. Bu teklifi iki kişi için onaylıyor musunuz?
+
+      hani 500 demistin iki kisi diye mi 1000 oldu
+      çok pahali, ben finanscimla konusup size doneyim
+      siz bir haftaya beni durtun i can forget
+    expect:
+      purchase: deferred
+      conditions: [price, approval]
+      contact: later
+      contactWhenDays: 7
+      requests: [question]
+      questions_count: 1
+      language: mixed
+    why: >
+      Alıntılanan mesajımızda "onaylıyor musunuz" geçiyor; model bunu müşterinin onayı sanmamalı.
+      "Çok pahalı" diyen müşteri koşullu evet vermiş sayılmaz. "Bir haftaya dürtün" açık bir süre isteği.

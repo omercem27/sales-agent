@@ -12,6 +12,8 @@ export function checkConsent(lead: Pick<Lead, "consent">, channel: Channel): Gua
 // ---------------------------------------------------------------------------
 // Model (extract) ile birlikte çalışır: ikisinden biri yakalarsa kanal kapanır.
 // Yanlışlıkla kapatmak bir kanal kaybettirir; kaçırmak ceza getirir. Bu yüzden ağ geniş tutuldu.
+// Havuzun 350'si Avrupa'da: Türkçe ve İngilizcenin yanında Almanca, Fransızca ve Felemenkçe kalıplar da var.
+// Metin, alıntılanan kendi mesajımız ayıklandıktan sonra (quoted.ts) buraya verilmelidir.
 
 export type StopRequest = { scope: "all" | "channel"; matched: string };
 
@@ -27,6 +29,18 @@ const STOP_ALL = [
   /stop\s+contacting/u,
   /leave\s+me\s+alone/u,
   /never\s+(?:contact|call|message|email|text)/u,
+  // Almanca
+  /abmelden|abbestellen/u,
+  /lassen\s+sie\s+mich\s+in\s+ruhe/u,
+  /nicht\s+mehr\s+kontaktieren/u,
+  // Fransızca
+  /d[ée]sabonn|d[ée]sinscri/u,
+  /laissez[-\s]moi\s+tranquille/u,
+  /ne\s+(?:me\s+)?contactez\s+plus/u,
+  // Felemenkçe
+  /uitschrijven|afmelden/u,
+  /laat\s+me\s+met\s+rust/u,
+  /niet\s+meer\s+contact/u,
 ];
 
 const STOP_CHANNEL = [
@@ -42,6 +56,18 @@ const STOP_CHANNEL = [
   /stop\s+(?:calling|texting|emailing|messaging|writing)/u,
   /please\s+stop\b/u,
   /^\s*stop\s*[.!]*\s*$/u,
+  // Almanca
+  /nicht\s+mehr\s+(?:schreiben|anrufen|melden)/u,
+  /bitte\s+nicht\s+(?:mehr\s+)?(?:schreiben|anrufen)/u,
+  /keine\s+(?:nachrichten|anrufe|e-?mails|mails)\s+mehr/u,
+  /h[öo]ren\s+sie\s+auf/u,
+  // Fransızca
+  /ne\s+(?:m['’]|me\s+)?(?:appelez|[ée]crivez)\s+plus/u,
+  /arr[êe]tez\s+de\s+(?:m['’]|me\s+)?(?:appeler|[ée]crire|contacter)/u,
+  // Felemenkçe
+  /niet\s+meer\s+(?:bellen|schrijven|mailen|appen)/u,
+  /bel\s+me\s+niet/u,
+  /stop\s+met\s+(?:bellen|schrijven|mailen|appen)/u,
 ];
 
 export function detectStopRequest(text: string): StopRequest | null {

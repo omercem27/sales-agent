@@ -1,6 +1,6 @@
 # Mimari
 
-Durum: **ikinci taslak.** Birinci taslağın altı zayıf noktası ve öğrenme döngüsü işlendi. API dokümanı hâlâ elimizde değil; endpoint ayrıntıları gelince `src/core/api` ve bu dosya güncellenecek.
+Durum: **üçüncü taslak.** İkinci taslağa, 28 Kasım'daki deneme konuşmasından çıkan on dört düzeltme işlendi. API dokümanı hâlâ elimizde değil; endpoint ayrıntıları gelince `src/core/api` ve bu dosya güncellenecek.
 
 ## Tek cümleyle
 
@@ -108,8 +108,9 @@ Bir saat bir gündür ve 1000 müşteri vardır.
 ### 9. Gerçek API'ye dokunmadan test
 
 - Sahte müşteri cevapları üreten yerel bir taklit API ve "gönderme, sadece göster" modu.
-- [policy/tests.yaml](policy/tests.yaml): "şu durumda şu kural çalışmalı" testleri. Şu an 43 test var, hedef 60-100. Tablo her değiştiğinde çalışır; geniş bir kuralın doğru kuralı gölgelemesi ancak böyle yakalanır.
-- `extract` için zor mesajlardan test seti: her boyutun her değeri için Türkçe, İngilizce, karışık; temiz, yazım hatalı, yarım.
+- [policy/tests.yaml](policy/tests.yaml): "şu durumda şu kural çalışmalı" testleri. Şu an 53 senaryo var, hedef 60-100. Tablo her değiştiğinde çalışır; geniş bir kuralın doğru kuralı gölgelemesi ancak böyle yakalanır.
+- [src/brain/conversation.test.ts](src/brain/conversation.test.ts): çok adımlı konuşma testi. Tek durumlu testler aşama geçişini ve kaydın birikmesini sınamaz.
+- `extract` için zor mesajlardan test seti ([eval/extract-cases.yaml](eval/extract-cases.yaml), şu an 5 örnek): her boyutun her değeri için Türkçe, İngilizce, karışık; temiz, yazım hatalı, yarım.
 
 ### 10. Kötü sürüm herkese ulaşmadan durur
 
@@ -163,16 +164,16 @@ Senaryoları tek tek saymak hiçbir zaman tamamlanmaz. Kapsama yapıyla sağlan�
 
 ### Mesaj tek bir etikete değil, bağımsız boyutlara ayrılır
 
-Müşteri aynı mesajda birden fazla şey söyler ("alıyorum ama bir daha aramayın"). `extract` her mesaj için sekiz ayrı soruyu cevaplar:
+Müşteri aynı mesajda birden fazla şey söyler ("alıyorum ama bir daha aramayın"). `extract` her mesaj için sekiz ayrı soruyu cevaplar. İstekler ve koşullar **liste** olarak çıkar; tabloya en önemlisi girer (değişiklik isteği her zaman en önde), sorular ise ayrıca taşınır:
 
 | Boyut | Soru | Değerler |
 |---|---|---|
 | `quality` | Mesaj anlaşılıyor mu? | clear, ambiguous, garbled, empty, auto_reply, off_topic |
-| `purchase` | Satın almaya ne kadar yakın? | explicit_yes, conditional_yes, leaning_yes, no_signal, leaning_no, explicit_no |
+| `purchase` | Satın almaya ne kadar yakın? | explicit_yes, conditional_yes, leaning_yes, deferred, no_signal, leaning_no, explicit_no |
 | `refers_to_quote` | "Evet" neye evet? | this_quote, unclear, not_about_purchase |
-| `condition` | Evet neye bağlı? | no_condition, price, approval, dates, team_size, travel, needs_info, other |
+| `condition` | Önündeki engel ne? (liste) | no_condition, price, approval, dates, team_size, travel, needs_info, other |
 | `contact` | İletişim hakkında ne istiyor? | no_request, later, switch_channel, slow_down, stop_channel, stop_all |
-| `request` | Bizden şu an ne istiyor? | no_request, question, price, change, callback, other |
+| `request` | Bizden şu an ne istiyor? (liste) | no_request, question, price, change, callback, other |
 | `tone` | Ruh hali | positive, neutral, irritated |
 | `language` | Hangi dilde yazıyor? | tr, en, mixed |
 
@@ -180,11 +181,27 @@ Her boyut kapalı bir listedir ve her listede "belli değil" anlamına gelen bir
 
 "Tamam" kelimesinin anlamı bizim son sorumuza bağlıdır. Bu yüzden `extract` müşterinin mesajını tek başına değil, bizim son mesajımız ve geçerli teklifle birlikte okur.
 
+### Deneme konuşmasından çıkan kurallar
+
+Beş mesajlık bir denemede bugünkü testlerin yakalamadığı on dört hata çıktı. Kalıcı kurallar:
+
+- **Müşterinin sorusu her zaman cevaplanır.** Soru bir karar değil, yükümlülüktür: hangi kural çalışırsa çalışsın mesaja taşınır. Karar "bekle" çıktıysa ve soru varsa cevap verilir.
+- **Temiz evet.** Evetle aynı mesajda değişiklik isteği, fiyat sorusu ya da koşul varsa sipariş açılmaz; son hâl tekrar edilip onay yeniden istenir. Bu hem tabloda (R203, R203B) hem sipariş kapısında denetlenir.
+- **Alıntı ayıklanır.** Müşteri bizim mesajımızı alıntılayabilir. Alıntı, anlama adımından ve bütün denetimlerden önce çıkarılır; yoksa onay kanıtı kendi "onaylıyor musunuz?" sorumuzda bulunabilir.
+- **Günler sayı değil, hangi günler.** Pazartesi ve salı gelebilen müşteri "iki gün" diye hafta sonu bileti almaz.
+- **Müşterinin istediği süre kısaltılamaz.** "Bir hafta sonra yazın" isteği katman 1'de kaydedilir; sonraki kurallar bekleme tarihini yalnızca ileri alabilir.
+- **İtirazlar tür tür izlenir.** Tarih itirazı karşılandı diye fiyat itirazı denenmiş sayılmaz.
+- **Kararsız müşteri evet vermiş sayılmaz.** "Danışıp döneyim" için ayrı bir değer var (`deferred`).
+- **Stand sorulmaz.** Müşteri bahsetmedikçe "hayır" sayılır; hazır müşteri gereksiz soruyla oyalanmaz.
+- **Toplam hesaplanmaz.** İki kişilik fiyat sunucudan istenir; agent çarpıp yazarsa denetim engeller.
+
+Bu konuşma [src/brain/conversation.test.ts](src/brain/conversation.test.ts) içinde çok adımlı bir test olarak duruyor; mesajların kendisi anlama test setinde: [eval/extract-cases.yaml](eval/extract-cases.yaml).
+
 ### Anlama adımının güvenliği
 
 - Model kararını dayandırdığı cümleyi alıntılar; kod alıntının mesajda geçtiğini doğrular.
 - Net evet, sipariş açılmadan önce ikinci ve dar bir kontrolden geçer.
-- "Yazmayın" için hem model hem kelime listesi bakar; biri yakalarsa kanal kapanır.
+- "Yazmayın" için hem model hem kelime listesi bakar; biri yakalarsa kanal kapanır. Liste Türkçe, İngilizce, Almanca, Fransızca ve Felemenkçe kalıplar içerir.
 - Yayına almadan önce test setinde doğruluk ölçülür. Sekiz boyutu tek çağrıda doldurmak doğruluğu düşürüyorsa izin ve satın alma boyutları ayrı çağrıya alınır.
 
 ### Tablo eksiksizdir ve ölçülür
@@ -198,7 +215,7 @@ Kapsama ölçümü tablonun her duruma **bir** cevap verdiğini gösterir, cevab
 
 ### Sınırlar kuralların üstündedir
 
-Hangi kural çalışırsa çalışsın, model ne seçerse seçsin motor şunları aşmaz: müşteri başına günde bir mesaj, en çok iki teklif, teklif başına bir onay sorusu, üç cevapsız temastan sonra ara, kapalı kanala gönderim yok, müşterinin istediği tarihten önce yazmak yok.
+Hangi kural çalışırsa çalışsın, model ne seçerse seçsin motor şunları aşmaz: müşteri başına günde bir mesaj, en çok iki teklif, teklif başına iki onay sorusu (teklifteki kapanış sorusu ve bir hatırlatma), üç cevapsız temastan sonra ara, kapalı kanala gönderim yok, müşterinin istediği tarihten önce yazmak yok.
 
 ## Modüller ve sahipleri
 
@@ -206,11 +223,11 @@ Hangi kural çalışırsa çalışsın, model ne seçerse seçsin motor şunlar�
 |---|---|---|
 | `src/types.ts` | Ortak | Aşağıdaki sözleşmeler; değişiklik herkese haber verilerek yapılır |
 | `src/core/` | 1 | `api`, `db`, `actions` (kuyruk), `llm` (model sarmalayıcı), `loop`, `rollout` (kademeli yayın ve durdurma) |
-| `src/brain/` | 2 | `extract`, `score`, `policy` (tablo motoru), `choose` (katman 5 seçimi), `ticket`, `compose`, `call` |
+| `src/brain/` | 2 | `extract`, `score`, `policy` (tablo motoru), `state` (kayıt köprüsü ve etkiler), `choose` (katman 5 seçimi), `ticket`, `compose`, `call` |
 | `policy/rules.yaml` | 2 | Karar tablosu; değişiklik 3 ile birlikte gözden geçirilir |
 | `policy/playbook.yaml` | 2 | Satış rehberi |
 | `prompts/` | 2 | Prompt şablonları, sürüm numaralı |
-| `src/guard/` | 3 | `consent`, `numbers`, `claims`, `order` |
+| `src/guard/` | 3 | `consent`, `numbers`, `claims`, `order`, `quoted` (alıntı ayıklama) |
 | `policy/tests.yaml`, `eval/` | 3 | Tablo testleri, taklit API, anlama test seti, değerlendirici |
 | `src/learn/` | 3 | Örnek bankası, dersler, seçenek ağırlıkları, öneri üretimi |
 | `dashboard/` | 4 | Veritabanını yalnızca okur; kural önerilerinin onay ekranı da burada |
@@ -219,79 +236,18 @@ Hangi kural çalışırsa çalışsın, model ne seçerse seçsin motor şunlar�
 
 Dört kişinin paralel çalışabilmesi için önce bunlarda anlaşmak gerekiyor. Alan adları taslaktır.
 
-```ts
-// Müşteri kaydı: veritabanındaki satır
-type Lead = {
-  id: string;
-  region: "US" | "EU_UK" | "OTHER";
-  segment?: "funded" | "growing" | "early" | "time_limited";  // playbook.yaml
-  stage: "new" | "contacted" | "discovered" | "quoted" | "verbal_yes" | "ordered" | "lost";
-  facts: {
-    budget?: string;
-    availableDays?: number;
-    teamSize?: number;
-    wantsBooth?: boolean;
-    objections: string[];
-  };
-  readiness: "low" | "mid" | "high";
-  fatigue: "normal" | "high";
-  consent: { voice: boolean; whatsapp: boolean; email: boolean };
-  notBefore?: number;         // bu günden önce yazılmaz
-  offersMade: number;
-  activeQuoteId?: string;
-  orderId?: string;
-  variants: Record<string, string>;  // hangi deneyde hangi seçenek
-};
+Sözleşmenin tek kaynağı [src/types.ts](src/types.ts) dosyasıdır; burada yalnızca özet var.
 
-// brain/extract çıktısı — değer listeleri rules.yaml'daki "dimensions" ile aynıdır
-type Understanding = {
-  quality: "clear" | "ambiguous" | "garbled" | "empty" | "auto_reply" | "off_topic";
-  purchase: "explicit_yes" | "conditional_yes" | "leaning_yes" | "no_signal" | "leaning_no" | "explicit_no";
-  refersToQuote: "this_quote" | "unclear" | "not_about_purchase";
-  condition: "no_condition" | "price" | "approval" | "dates" | "team_size" | "travel" | "needs_info" | "other";
-  contact: "no_request" | "later" | "switch_channel" | "slow_down" | "stop_channel" | "stop_all";
-  contactWhenDays?: number;   // "iki hafta sonra" → 14
-  request: "no_request" | "question" | "price" | "change" | "callback" | "other";
-  tone: "positive" | "neutral" | "irritated";
-  language: "tr" | "en" | "mixed";
-  facts: Partial<Lead["facts"]>;
-  evidence: { purchase?: string; contact?: string };  // mesajdan birebir alıntı; kod doğrular
-};
+| Tip | Kim üretir | Kim kullanır | İçeriği |
+|---|---|---|---|
+| `Lead` | `core/db` | Herkes | Müşteri kaydı: aşama, bilgiler (hangi günler, kaç kişi), izinler, bekleme tarihi, karşılanan itirazlar |
+| `Understanding` | `brain/extract` | `brain/state`, `guard/order` | Sekiz boyut, istek ve koşul listeleri, cevap bekleyen sorular, kanıt alıntıları |
+| `Decision` | `brain/policy`, `brain/choose` | `brain/compose`, `core/actions` | Çalışan kural, aksiyon, seçenekler, kayıt etkileri, yanıtlanacak sorular |
+| `Draft` | `brain/compose` | `guard` | Kanal ve metin |
+| `GuardResult` | `guard` | `core/actions` | Geçti ya da hangi kuraldan kaldı |
+| `Quote` | `core/api` | `guard/order`, `brain/compose` | Sunucudan gelen teklif |
 
-// brain/policy + brain/choose çıktısı
-type Decision = {
-  ruleId: string;             // rules.yaml'daki kural, ör. "R203"
-  action: string;             // rules.yaml'daki "actions" listesinden
-  chosenBy: "rule" | "model"; // katman 5'te model seçtiyse "model"
-  allowed?: string[];         // modele sunulan seçenekler
-  effects: Record<string, unknown>;
-  channel?: "voice" | "whatsapp" | "email";
-  ticketType?: string;
-  reason: string;             // decisions tablosuna yazılır
-};
-
-// brain/compose çıktısı, guard girdisi
-type Draft = {
-  leadId: string;
-  channel: Decision["channel"];
-  text: string;
-  promptVersion: string;
-  examplesUsed: string[];     // örnek bankasından hangileri kullanıldı
-};
-
-// guard çıktısı
-type GuardResult = { ok: true } | { ok: false; rule: string; detail: string };
-
-// learn çıktısı
-type Lesson = {
-  id: string;
-  segment?: Lead["segment"];
-  situation: string;          // hangi durumda
-  finding: string;            // ne görüldü
-  sampleSize: number;
-  status: "active" | "proposed" | "rejected" | "rolled_back";
-};
-```
+Kayıt ile tablo arasındaki köprü [src/brain/state.ts](src/brain/state.ts): kaydı ve anlaşılanı tablonun okuduğu duruma çevirir, kuralların etkilerini kayda uygular, aşamayı ilerletir.
 
 ## Veritabanı tabloları
 

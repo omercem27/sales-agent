@@ -1,0 +1,209 @@
+// Müşteri kaydı ile karar tablosu arasındaki köprü:
+//   - kaydı ve modelin anladığını tablonun okuduğu tek değerli duruma çevirir,
+//   - kuralların "effects" alanını kayda uygular,
+//   - aşamayı ilerletir.
+// Hepsi saf fonksiyondur: kaydı değiştirmez, yenisini döndürür.
+
+import type { Channel, Condition, Facts, Lead, Request, Understanding } from "../types.ts";
+import type { Policy, PolicyDecision, State } from "./policy.ts";
+
+// Listeden tabloya girecek tek değer. Sıra, yanlış karar vermenin maliyetine göredir:
+// değişiklik isteği gözden kaçarsa yanlış sipariş açılır, o yüzden en önde.
+const REQUEST_PRIORITY: Request[] = ["change", "price", "callback", "question", "other"];
+const CONDITION_PRIORITY: Condition[] = [
+  "price",
+  "approval",
+  "dates",
+  "team_size",
+  "travel",
+  "needs_info",
+  "other",
+];
+
+export function primaryRequest(u: Pick<Understanding, "requests">): Request | "no_request" {
+  return REQUEST_PRIORITY.find((r) => u.requests.includes(r)) ?? "no_request";
+}
+
+export function primaryCondition(u: Pick<Understanding, "conditions">): Condition | "no_condition" {
+  return CONDITION_PRIORITY.find((c) => u.conditions.includes(c)) ?? "no_condition";
+}
+
+/** Bilet seçmeye yetecek bilgi var mı? Stand bilgisi zorunlu değildir; yoksa "hayır" sayılır. */
+export function factsComplete(facts: Facts): boolean {
+  return (facts.availableDays?.length ?? 0) > 0 && facts.teamSize !== undefined;
+}
+
+export type Context = {
+  /** Sunucunun bildirdiği gün numarası (1'den başlar). */
+  today: number;
+  totalDays: number;
+  event: "customer_message" | "day_tick";
+  quote: "no_quote" | "active" | "expired";
+  /** Konuşmanın sürdüğü kanal. */
+  channel: Channel;
+};
+
+function daysLeft(ctx: Context): "early" | "mid" | "late" {
+  const share = ctx.today / ctx.totalDays;
+  if (share <= 1 / 3) return "early";
+  if (share <= 0.8) return "mid";
+  return "late";
+}
+
+/** Müşteri mesajı olmayan olaylar (yeni gün) için mesaj boyutlarının nötr değerleri. */
+const NO_MESSAGE: State = {
+  quality: "clear",
+  purchase: "no_signal",
+  refers_to_quote: "not_about_purchase",
+  condition: "no_condition",
+  contact: "no_request",
+  request: "no_request",
+  tone: "neutral",
+  language: "tr",
+};
+
+/** Karar tablosunun okuduğu durum. Müşteri mesajı yoksa `understanding` verilmez. */
+export function buildState(lead: Lead, ctx: Context, understanding?: Understanding): State {
+  const u = understanding;
+  const condition = u ? primaryCondition(u) : "no_condition";
+  const message: State = u
+    ? {
+        quality: u.quality,
+        purchase: u.purchase,
+        refers_to_quote: u.refersToQuote,
+        condition,
+        contact: u.contact,
+        request: primaryRequest(u),
+        tone: u.tone,
+        language: u.language,
+      }
+    : NO_MESSAGE;
+
+  return {
+    ...message,
+    event: ctx.event,
+    stage: lead.stage,
+    quote: ctx.quote,
+    facts: factsComplete(lead.facts) ? "complete" : "incomplete",
+    readiness: lead.readiness,
+    fatigue: lead.fatigue,
+    days_left: daysLeft(ctx),
+    clarify_asked: lead.clarifyAsked ? "already" : "not_yet",
+    // İtirazlar tür tür izlenir: tarih itirazı karşılandı diye fiyat itirazı "denendi" sayılmaz.
+    objection_tried:
+      condition !== "no_condition" && lead.objectionsHandled.includes(condition) ? "already" : "not_yet",
+  };
+}
+
+/** Modelin anladığını kayda işler ve bilgiler tamamlandıysa aşamayı ilerletir. */
+export function absorb(lead: Lead, u: Understanding): Lead {
+  const facts: Facts = {
+    ...lead.facts,
+    ...u.facts,
+    objections: [...new Set([...lead.facts.objections, ...(u.facts.objections ?? [])])],
+  };
+  const stage =
+    (lead.stage === "new" || lead.stage === "contacted") && factsComplete(facts) ? "discovered" : lead.stage;
+  return {
+    ...lead,
+    facts,
+    stage,
+    // Anlaşılır bir mesaj geldiyse netleştirme sayacı sıfırlanır.
+    clarifyAsked: u.quality === "clear" ? false : lead.clarifyAsked,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Etkiler: rules.yaml'daki "effects" alanının kayda uygulanması
+// ---------------------------------------------------------------------------
+
+type EffectContext = {
+  policy: Policy;
+  today: number;
+  channel: Channel;
+  understanding?: Understanding;
+};
+
+type Effect = (lead: Lead, value: unknown, ctx: EffectContext) => Lead;
+
+/** Bekleme tarihi yalnızca ileri alınır: müşterinin istediği süreyi hiçbir kural kısaltamaz. */
+const postpone = (lead: Lead, until: number): Lead => ({
+  ...lead,
+  notBefore: Math.max(lead.notBefore ?? 0, until),
+});
+
+const EFFECTS: Record<string, Effect> = {
+  close_channels: (lead, value, ctx) => ({
+    ...lead,
+    consent:
+      value === "all"
+        ? { voice: false, whatsapp: false, email: false }
+        : { ...lead.consent, [ctx.channel]: false },
+  }),
+  stage: (lead, value) => ({ ...lead, stage: value as Lead["stage"] }),
+  not_before_days: (lead, value, ctx) => postpone(lead, ctx.today + (value as number)),
+  not_before: (lead, _value, ctx) =>
+    postpone(lead, ctx.today + (ctx.understanding?.contactWhenDays ?? ctx.policy.limits.default_later_days)),
+  fatigue: (lead, value) => ({ ...lead, fatigue: value as Lead["fatigue"] }),
+  preferred_channel: (lead, value, ctx) => {
+    const channel = value === "requested" ? ctx.understanding?.requestedChannel : (value as Channel);
+    return channel ? { ...lead, preferredChannel: channel } : lead;
+  },
+  cadence: (lead, value) => ({ ...lead, cadence: value as Lead["cadence"] }),
+  objection_tried: (lead, _value, ctx) => {
+    const condition = ctx.understanding ? primaryCondition(ctx.understanding) : "no_condition";
+    if (condition === "no_condition" || lead.objectionsHandled.includes(condition)) return lead;
+    return { ...lead, objectionsHandled: [...lead.objectionsHandled, condition] };
+  },
+  clarify_asked: (lead) => ({ ...lead, clarifyAsked: true }),
+  flag_for_review: (lead) => ({ ...lead, needsReview: true }),
+};
+
+export const KNOWN_EFFECTS = Object.keys(EFFECTS);
+
+export function applyEffects(lead: Lead, decision: Pick<PolicyDecision, "effects">, ctx: EffectContext): Lead {
+  let next = lead;
+  for (const { ruleId, effects } of decision.effects) {
+    for (const [name, value] of Object.entries(effects)) {
+      const effect = EFFECTS[name];
+      if (!effect) throw new Error(`${ruleId}: bilinmeyen etki "${name}"`);
+      next = effect(next, value, ctx);
+    }
+  }
+  return next;
+}
+
+/** Bir aksiyon gerçekten gönderildikten sonra aşamayı ve sayaçları ilerletir. */
+export function afterAction(lead: Lead, action: string): Lead {
+  switch (action) {
+    case "first_touch":
+      return lead.stage === "new" ? { ...lead, stage: "contacted" } : lead;
+    case "quote_and_offer":
+    case "requote":
+      return { ...lead, stage: "quoted", offersMade: lead.offersMade + 1 };
+    case "confirm_order":
+      return { ...lead, stage: "ordered" };
+    default:
+      return lead;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Yükümlülükler: müşterinin sorusu, hangi kural çalışırsa çalışsın cevaplanır
+// ---------------------------------------------------------------------------
+
+export type Obligated = { action: string; mustAnswer: string[] };
+
+export function withObligations(
+  policy: Policy,
+  decision: Pick<PolicyDecision, "action">,
+  understanding?: Pick<Understanding, "questions">,
+): Obligated {
+  const mustAnswer = understanding?.questions ?? [];
+  // Karar "bekle" çıktı ama müşteri bir şey sordu: soru cevapsız bırakılmaz.
+  // "ignore" ve "close_lost" yükseltilmez: birincisi mesaj değildir, ikincisinde kanallar kapalıdır.
+  if (mustAnswer.length > 0 && decision.action === "wait" && policy.actions.answer) {
+    return { action: "answer", mustAnswer };
+  }
+  return { action: decision.action, mustAnswer };
+}

@@ -1,14 +1,18 @@
 // Sipariş kapısı: /orders/confirm çağrısından önce geçilmesi gereken tek kontrol.
-// Müşteri açıkça "evet" demeden sipariş açılmaz; müşteri başına tek sipariş.
+// Müşteri açıkça ve temiz bir "evet" demeden sipariş açılmaz; müşteri başına tek sipariş.
+// Anlama adımı yanılsa bile buradan geçemesin diye kontroller bilerek tekrarlıdır.
 
 import type { GuardResult, Lead, Quote, Understanding } from "../types.ts";
+import { stripQuoted } from "./quoted.ts";
 
 export type OrderRequest = {
   lead: Pick<Lead, "id" | "orderId">;
   quote: Quote | undefined;
   /** Müşterinin onay mesajının tam metni. */
   customerMessage: string;
-  understanding: Pick<Understanding, "purchase" | "refersToQuote" | "evidence">;
+  /** Bu müşteriye son gönderdiğimiz mesajlar; müşteri alıntıladıysa ayıklanır. */
+  ourRecentMessages: string[];
+  understanding: Pick<Understanding, "purchase" | "refersToQuote" | "evidence" | "requests" | "conditions">;
   /** İkinci, dar model kontrolünün sonucu ("yes_check"). */
   yesVerified: boolean;
 };
@@ -39,8 +43,17 @@ export function checkOrder(request: OrderRequest): GuardResult {
   if (quote.status !== "active") return fail("Teklifin süresi dolmuş");
   if (understanding.purchase !== "explicit_yes") return fail("Müşteri net evet demedi");
   if (understanding.refersToQuote !== "this_quote") return fail("Evetin bu teklif için olduğu belli değil");
-  if (!evidenceInMessage(understanding.evidence.purchase, request.customerMessage)) {
-    return fail("Onay alıntısı müşterinin mesajında geçmiyor");
+
+  // Temiz evet: aynı mesajda değişiklik isteği, fiyat sorusu ya da koşul varsa teklif artık
+  // müşterinin istediği şey olmayabilir. Son hâl tekrar edilip onay yeniden istenir.
+  if (understanding.requests.includes("change")) return fail("Müşteri aynı mesajda değişiklik istiyor");
+  if (understanding.requests.includes("price")) return fail("Müşteri aynı mesajda fiyat soruyor");
+  if (understanding.conditions.length > 0) return fail("Evet bir koşula bağlı");
+
+  // Kanıt, müşterinin KENDİ sözlerinde aranır; alıntıladığı bizim mesajımızda değil.
+  const ownWords = stripQuoted(request.customerMessage, request.ourRecentMessages);
+  if (!evidenceInMessage(understanding.evidence.purchase, ownWords)) {
+    return fail("Onay alıntısı müşterinin kendi sözlerinde geçmiyor");
   }
   if (!request.yesVerified) return fail("İkinci onay kontrolü geçilmedi");
   return { ok: true };

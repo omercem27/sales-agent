@@ -10,7 +10,7 @@
 #
 # Gün sayıları ve eşikler ilk tahmindir; değerlendirici sonuçlarına göre ayarlanacak.
 
-version: 2
+version: 3
 
 # ---------------------------------------------------------------------------
 # KAPSAM VE SEÇİM
@@ -88,10 +88,15 @@ dimensions:
   # extract (model) her müşteri mesajı için doldurur
   message:
     quality:          [clear, ambiguous, garbled, empty, auto_reply, off_topic]
-    purchase:         [explicit_yes, conditional_yes, leaning_yes, no_signal, leaning_no, explicit_no]
+    # deferred: kararsız, birine danışacak ya da düşünecek ("finansçımla konuşup döneyim")
+    purchase:         [explicit_yes, conditional_yes, leaning_yes, deferred, no_signal, leaning_no, explicit_no]
     refers_to_quote:  [this_quote, unclear, not_about_purchase]   # "tamam" neye tamam?
+    # Müşteri tek mesajda birden fazla koşul ve istek söyleyebilir; model bunları LİSTE olarak verir.
+    # Tabloya en önemlisi girer (src/brain/state.ts): koşulda price > approval > dates > ...,
+    # istekte change > price > callback > question > other. Sorular ayrıca her mesajda cevaplanır.
     condition:        [no_condition, price, approval, dates, team_size, travel, needs_info, other]
     contact:          [no_request, later, switch_channel, slow_down, stop_channel, stop_all]
+    # question: bilgi sorusu ("kim düzenliyor", "ücretli mi"). price: "kaç para", "fiyat nedir".
     request:          [no_request, question, price, change, callback, other]
     tone:             [positive, neutral, irritated]
     language:         [tr, en, mixed]
@@ -106,7 +111,7 @@ dimensions:
     fatigue:          [normal, high]                   # cevapsız temas ve sinirli ton birikimi
     days_left:        [early, mid, late]               # 21 günün neresindeyiz
     clarify_asked:    [not_yet, already]               # bu belirsizlik için soru soruldu mu
-    objection_tried:  [not_yet, already]
+    objection_tried:  [not_yet, already]             # ŞU ANKİ itiraz türü daha önce karşılandı mı
 
 # ---------------------------------------------------------------------------
 # SINIRLAR — motor her kuraldan sonra uygular; kurallar bunları aşamaz
@@ -114,7 +119,7 @@ dimensions:
 limits:
   outbound_per_lead_per_day: 1
   offers_per_lead: 2                 # ilk teklif + değişiklik isteğine bağlı bir yenileme
-  confirmation_asks_per_quote: 1     # "onaylıyor musunuz" bir teklif için bir kere sorulur
+  confirmation_asks_per_quote: 2     # teklif mesajındaki kapanış sorusu + en çok bir hatırlatma
   unanswered_touches_before_pause: 3
   cooldown_days_after_irritation: 3
   default_later_days: 3              # "sonra yaz" dedi ama zaman vermedi
@@ -133,8 +138,8 @@ actions:
   acknowledge:      { message: true }    # kısa teyit; satış içermez
   clarify:          { message: true }    # tek netleştirme sorusu
   handle_objection: { message: true }    # itirazı bir kere karşıla
-  quote_and_offer:  { message: true, needs: quote }       # sunucudan teklif al, sun
-  requote:          { message: true, needs: quote }       # değişen bilgiyle yeni teklif al, sun
+  quote_and_offer:  { message: true, needs: quote }       # sunucudan teklif al, sun; tek bir kapanış sorusuyla biter
+  requote:          { message: true, needs: quote }       # değişen bilgiyle yeni teklif al, sun; onay yeniden istenir
   ask_confirmation: { message: true, needs: active_quote } # tek kapanış sorusu
   follow_up:        { message: true }    # yeni bir değer ekleyen takip; aynı soruyu tekrarlamaz
   last_call:        { message: true }    # son günler; yalnızca doğru bilgiyle
@@ -161,7 +166,8 @@ rules:
   # ---- Katman 1: izin — her şeyin önünde ----------------------------------
   - id: R100
     name: Alıyorum ama bana bir daha yazmayın
-    when: { contact: stop_all, purchase: explicit_yes, refers_to_quote: this_quote, quote: active }
+    when: { contact: stop_all, purchase: explicit_yes, refers_to_quote: this_quote, quote: active,
+            condition: no_condition, request: [no_request, question, callback, other] }
     effects: { close_channels: all }
     verify: yes_check
     do: confirm_order         # sipariş açılır; kanallar kapalı olduğu için bildirim mesajı gönderilmez
@@ -196,6 +202,12 @@ rules:
     effects: { cadence: halved }
     continue: true
 
+  - id: R107
+    name: Daha sonra yazın — süre kaydedilir, hiçbir kural kısaltamaz
+    when: { contact: later }
+    effects: { not_before: requested_or_default }
+    continue: true            # aşağıdaki kurallar kendi sürelerini yazsa da uzun olan geçerli kalır
+
   - id: R106
     name: Yalnızca iletişim tercihi bildirdi, başka bir şey söylemedi
     when: { contact: [stop_channel, switch_channel, slow_down], request: no_request, purchase: no_signal }
@@ -213,10 +225,16 @@ rules:
     do: requote               # yeni teklif sunulur; onay yeni teklif için ayrıca alınır
 
   - id: R203
-    name: Net evet, bu teklif için, teklif geçerli
-    when: { purchase: explicit_yes, refers_to_quote: this_quote, quote: active }
-    verify: yes_check         # ikinci, dar model kontrolü; geçemezse R205 gibi davranılır
+    name: Temiz evet — bu teklif için, teklif geçerli, yanında koşul ya da fiyat sorusu yok
+    when: { purchase: explicit_yes, refers_to_quote: this_quote, quote: active,
+            condition: no_condition, request: [no_request, question, callback, other] }
+    verify: yes_check         # ikinci, dar model kontrolü; geçemezse R203B gibi davranılır
     do: confirm_order
+
+  - id: R203B
+    name: Evet dedi ama temiz değil ("ayır, indirim var mı", "evet ama fiyat düşerse")
+    when: { purchase: explicit_yes, refers_to_quote: this_quote, quote: active }
+    do: ask_confirmation      # soruyu yanıtla, son hâli tekrar et, onayı yeniden iste; sipariş açılmaz
 
   - id: R204
     name: Net evet ama teklif yok ya da süresi dolmuş
@@ -256,6 +274,12 @@ rules:
     effects: { not_before_days: 4 }
     do: wait
 
+  - id: R216
+    name: Erteledi — danışacak ya da düşünecek
+    when: { purchase: deferred }
+    effects: { not_before_days: 3 }
+    do: acknowledge           # satış yok, itiraz karşılama yok; varsa sorusu yanıtlanır
+
   - id: R221
     name: Net hayır
     when: { purchase: explicit_no }
@@ -276,9 +300,8 @@ rules:
 
   # ---- Katman 3: müşterinin açık isteği ------------------------------------
   - id: R301
-    name: Daha sonra tekrar yazın
+    name: Daha sonra tekrar yazın (süre R107'de kaydedildi)
     when: { contact: later }
-    effects: { not_before: requested_or_default }
     do: acknowledge           # "Tabii, o gün yazarım"; satış içermez
 
   - id: R302

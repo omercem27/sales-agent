@@ -35,11 +35,13 @@ export type ApiEvent =
   | { kind: "eligibility"; eventId: string; leadId: string; tierId: string; approved: boolean }
   /** Sunucu, müşterinin bir kanalı ya da bütün teması kapattığını kaydetti (`consent.revoked`). */
   | { kind: "consent"; eventId: string; leadId: string; scope: "channel" | "all"; channel?: Channel }
+  /** Gönderdiğimiz yazılı mesaj müşteriye ulaşmadı (`message.failed`): bir kez yeniden denenir (loop.ts). */
+  | { kind: "delivery"; eventId: string; leadId?: string; messageId: string }
   /** Bizi ilgilendirmeyen ya da henüz tanımadığımız olay; kaydedilir, işlenmez. */
   | { kind: "other"; eventId: string; type: string; leadId?: string };
 
 export type Failure = { ok: false; code: string; reason: string };
-export type SendResult = { ok: true } | Failure;
+export type SendResult = { ok: true; messageId?: string } | Failure;
 export type QuoteResult = { ok: true; quote: Quote } | Failure;
 export type HoldResult = { ok: true; holdId: string; expiresAt?: string } | Failure;
 /** pending_approval: onay gerektiren bilette sipariş açıldı ama organizatör onayı bekliyor. */

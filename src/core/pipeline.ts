@@ -87,6 +87,12 @@ const ASK_ROLE_WITH = ["answer", "handle_objection", "follow_up", "first_touch"]
 const MAX_CALL_TURNS = 14;
 
 const CHANNEL_TR: Record<string, string> = { whatsapp: "WhatsApp", email: "e-posta", voice: "telefon" };
+/** Mesajda kanalın adı geçiyor mu? */
+const CHANNEL_SAID: Record<string, RegExp> = { whatsapp: /whats\s?app/i, email: /e-?\s?posta|e-?mail/i };
+/** Tipi bilinmeyen müşteriye varsayılan bilet: organizatör onayı gerektirmeyen, yeri olan en uygun fiyatlı bilet. */
+export function openTier(tiers: Deps["catalog"]["tiers"]): Deps["catalog"]["tiers"][number] | undefined {
+  return tiers.filter((tier) => !tier.requiresApproval && tier.available > 0 && tier.segment).sort((a, b) => a.priceUsd - b.priceUsd)[0];
+}
 
 /**
  * Müşterinin telefonu açarken söylediği şey yalnızca bir selam mı ("Evet, buyrun.", "Merhaba, dinliyorum.")?
@@ -300,6 +306,28 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
   const notes: string[] = [];
   let orderState: ComposeInput["orderState"];
 
+  // Tipi sorduk, cevap gelmedi ve müşteri yine net fiyat istiyor: soruyu yinelemek satışı kilitler ("net fiyatı
+  // içeren teklifi gönderirseniz bakarım" diyen müşteri üçüncü soruda vazgeçiyor). Onay gerektirmeyen en uygun
+  // fiyatlı bilet üzerinden teklif verilir ve bunun bir varsayım olduğu söylenir; müşteri tipini söylerse teklif
+  // ona göre yenilenir (zayıf dayanak: "inferred", açık söz her zaman üstüne yazar).
+  if (
+    !t.force &&
+    u &&
+    t.event === "customer_message" &&
+    segmentOf(lead) === undefined &&
+    !lead.guarded &&
+    !lead.claimedSegment &&
+    !lead.orderId &&
+    (lead.roleAsks ?? 0) >= 1 &&
+    u.requests.includes("price")
+  ) {
+    const open = openTier(deps.catalog.tiers);
+    if (open) {
+      lead = { ...lead, facts: { ...lead.facts, segment: open.segment, segmentBasis: "inferred" }, assumedTier: true };
+      notes.push(`tip bilinmiyor: ${open.name} varsayıldı`);
+    }
+  }
+
   const contextChannel = t.channel ?? pickMessageChannel(lead) ?? "whatsapp";
   const ctx: Context = {
     today: t.today,
@@ -389,11 +417,14 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
     // Yazılı kanalda "ayrıntıları şuradan gönderin" diyen ya da görüşmeyi böyle bir sözle kapatan müşteriye
     // içi boş bir özet gitmez: teklif varsa son hâli, yoksa ve tipi belliyse teklifin kendisi gider.
     const asksDetails = wantsChannel !== undefined && obligated.action === "wait";
-    if (!lead.orderId && plain && (asksDetails || t.afterCall) && (obligated.action !== "acknowledge" || t.afterCall)) {
+    // "Net fiyatı içeren teklifi buradan iletirseniz bakarım": tablo bunu "düşüneceğim" sayıp beklemeyi seçebiliyor.
+    // Fiyat isteyen müşteriye susulmaz; teklif (varsa son hâli) gönderilir.
+    const asksOffer = obligated.action === "wait" && u.requests.includes("price");
+    if (!lead.orderId && plain && (asksDetails || asksOffer || t.afterCall) && (obligated.action !== "acknowledge" || t.afterCall)) {
       const upgraded = quote ? "ask_confirmation" : segmentOf(lead) ? "quote_and_offer" : obligated.action === "wait" ? "inform" : obligated.action;
       if (upgraded !== obligated.action) {
         obligated.action = upgraded;
-        notes.push(asksDetails ? "ayrıntılar istenen kanaldan gönderiliyor" : "görüşme sonrası takip teklifi taşıyor");
+        notes.push(asksDetails ? "ayrıntılar istenen kanaldan gönderiliyor" : asksOffer ? "fiyat isteği sessiz geçilmedi" : "görüşme sonrası takip teklifi taşıyor");
       }
     } else if (lead.orderId && asksDetails) {
       obligated.action = "answer";
@@ -402,8 +433,8 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
   }
   // Yazılı kanalda veda ("Teşekkürler, benim için bu konu tamam.", "iyi günler") bir karşılık beklemez: üstüne
   // yeniden onay sormak ya da teşekkür mesajı göndermek gereksiz temastır.
-  if (u && decision && !t.inCall && !t.afterCall && FAREWELL.test(t.customerText ?? "") && u.questions.length === 0 && ["no_signal", "leaning_yes"].includes(u.purchase) && u.contact === "no_request") {
-    if (["ask_confirmation", "acknowledge", "answer", "inform", "follow_up"].includes(obligated.action)) {
+  if (u && decision && !t.inCall && !t.afterCall && FAREWELL.test(t.customerText ?? "") && u.questions.length === 0 && !u.requests.includes("price") && ["no_signal", "leaning_yes"].includes(u.purchase) && u.contact === "no_request") {
+    if (["ask_confirmation", "acknowledge", "answer", "inform", "follow_up", ...OFFERS].includes(obligated.action)) {
       obligated.action = "wait";
       notes.push("veda: karşılık gönderilmedi");
     }
@@ -495,7 +526,9 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
     const inferred = !lead.segment && lead.facts.segmentBasis === "inferred" ? lead.facts.segment : undefined;
     if (inferred && OFFERS.includes(action) && quote) {
       situation.push(
-        `${quote.tierName ?? "Bu bilet"} biletini, anlattıklarınızdan ${SEGMENT_TR[inferred]} olduğunuzu anladığım için öneriyorum; yanlış anladıysam söylemeniz yeterli.`,
+        lead.assumedTier
+          ? `Hangi katılım tipine uyduğunuzu bilmediğim için herkese açık olan ${quote.tierName ?? "bilet"} üzerinden teklif veriyorum; kurucu, yatırımcı ya da öğrenciyseniz söylemeniz yeterli, teklifi ona göre değiştiririm.`
+          : `${quote.tierName ?? "Bu bilet"} biletini, anlattıklarınızdan ${SEGMENT_TR[inferred]} olduğunuzu anladığım için öneriyorum; yanlış anladıysam söylemeniz yeterli.`,
       );
     }
     // Tipi bilmiyorsak ve müşteri bir şey sorduysa: cevabın sonunda tipi de sorarız (ayrı mesaj harcanmaz).
@@ -533,6 +566,16 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
       notes.push(`hazır ilk mesaj: ${generic.variant}`);
     } else {
       text = await writeMessage(deps, input, notes);
+    }
+    // Görüşmede "ayrıntıları WhatsApp'tan yazın" diyen müşteri kanalın adını duymak ister; "hemen gönderiyorum"
+    // yetmiyor ("Detayları WhatsApp'tan gönderip göndermeyeceğinizi söylemediniz"). Model adı atladıysa eklenir.
+    if (text !== null && t.inCall && wantsChannel && wantedName && lead.consent[wantsChannel] && !CHANNEL_SAID[wantsChannel]?.test(text)) {
+      const promise =
+        input.language === "en"
+          ? `Sure, I'll send the details ${wantsChannel === "email" ? "by email" : "on WhatsApp"}.`
+          : `Tabii, ayrıntıları ${wantedName} üzerinden gönderiyorum.`;
+      text = `${promise} ${text}`;
+      notes.push("kanal isteği adıyla karşılandı");
     }
     if (text !== null && asksRole) lead = { ...lead, roleAsks: roleAsks + 1, roleAskedAt: messageNo };
   }
@@ -811,7 +854,17 @@ function allowedNumbers(deps: Deps, quote: Quote | undefined): AllowedNumbers {
   };
 }
 
-const US_ONLY = /usfounder40|abd[’']?de\s+yaşayan|yalnızca\s+abd|sadece\s+abd|amerika[’']?da\s+yaşayan|\bus[- ](?:only|residents?)|residents?\s+of\s+the\s+(?:us|united states)|living\s+in\s+the\s+(?:us|united states)/iu;
+const US_ONLY = /abd[’']?de\s+yaşayan|yalnızca\s+abd|sadece\s+abd|amerika[’']?da\s+yaşayan|\bus[- ](?:only|residents?)|residents?\s+of\s+the\s+(?:us|united states)|living\s+in\s+the\s+(?:us|united states)/iu;
+const DISCOUNT_TALK = /indirim|kampanya|özel\s+fiyat|fırsat|discount|campaign|promo|\boff\b|%|yüzde/iu;
+/**
+ * ABD'de yaşayanlara özel indirimden söz ediyor mu? Kampanya kodu her zaman sayılır; "ABD'de yaşayan" sözü ise
+ * yalnızca aynı cümlede indirim ya da kampanya geçiyorsa. Katılımcı profilini anlatan cümle ("ABD, Avrupa ve
+ * dünyanın farklı yerlerinde yaşayan Türk girişimciler") bir indirim iddiası değildir ve reddedilmez.
+ */
+export function usOnlyOffer(text: string): boolean {
+  if (/usfounder40/i.test(text)) return true;
+  return text.split(/(?<=[.!?;:])\s+|\n+/).some((sentence) => US_ONLY.test(sentence) && DISCOUNT_TALK.test(sentence));
+}
 
 /** Teklif, onay isteği ve sipariş teyidi: bu mesajlarda yalnızca teklifteki bilet geçebilir. */
 const OFFERING = ["quote_and_offer", "requote", "ask_confirmation", "confirm_order"];
@@ -1030,7 +1083,7 @@ async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): P
   const check = (text: string): GuardResult => {
     // Yalnızca ABD'de yaşayanlara özel kampanyadan, o kampanya bu müşterinin teklifinde değilse söz edilmez:
     // denetçi bunu "us_only_framing" diye işaretliyor (etkinlik ABD merkezliymiş gibi sunulmamalı).
-    if (input.quote?.campaignCode !== "USFOUNDER40" && US_ONLY.test(text)) {
+    if (input.quote?.campaignCode !== "USFOUNDER40" && usOnlyOffer(text)) {
       return {
         ok: false,
         rule: "no_us_only_framing",

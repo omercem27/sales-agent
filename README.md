@@ -22,7 +22,7 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 | `npm run decide -- '{"purchase":"deferred"}'` | Tek bir durumu elle dene: hangi kural çalışıyor |
 | `npm start` | Agent'ı **gerçek sandbox'a** karşı çalıştırır; `-- --once` tek tur |
 | `npm run sandbox:check` | Gerçek sandbox'tan yalnızca okur; veri eşlemesini doğrular |
-| `npm run sandbox:sweep -- 1 200` | Gerçek agent'ı havuzdaki yapay müşterilerle kümeler hâlinde konuşturur; denetçinin işaretlerini toplar. **Her kümede geliştirme çalışmasını sıfırlar** |
+| `npm run sandbox:sweep -- 1 200` | Gerçek agent'ı havuzdaki yapay müşterilerle kümeler hâlinde konuşturur; denetçinin işaretlerini toplar. **Her kümede geliştirme çalışmasını sıfırlar**; agent çalışırken kullanma. `SWEEP_RECORDS=1` ile müşteri kayıtları olduğu gibi kullanılır (gerçek çalışmaya en yakın ölçüm); onsuz kayıt boş sayılır (tipi bilinmeyen müşteri denemesi) |
 | `npm run sandbox:first-touch` | İlk mesajın sürümlerini farklı müşteri kişilikleriyle dener. **Geliştirme çalışmasına yazar**; agent çalışırken kullanma |
 | `npm run simulate` | 21 günlük simülasyon, taklit API ve yazılı müşterilerle; `-- 91` ile 1001 müşteri |
 | `npm run eval:extract` | Anlama adımını gerçek modelle ölçer (16 örnek). **Para harcar**, model anahtarı gerekir. `-- --runs=3` üç tur, `-- --show` modelin doldurduğu form, `-- --set=holdout` prompt ayarlanırken bakılmayan kontrol seti |
@@ -30,7 +30,7 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 
 `policy/rules.yaml` ya da `policy/tests.yaml` dosyasını her değiştirdiğinde `npm test` çalıştır.
 
-Müşteri listesinde kimin ne olduğu yazmıyor; agent tipi cevaplardan öğrenir (MIMARI.md: "Tipi bilinmeyen müşteri").
+Gerçek müşteri kaydında tip yazıyor; yazmadığı durumda agent tipi cevaplardan öğrenir (MIMARI.md: "Tipi bilinmeyen müşteri").
 Bunu denemek için: `npm run chat -- whatsapp unknown`. İlk mesajın hazır sürümleri `policy/playbook.yaml` içinde
 `first_touch_variants` altında; sürüm eklemek ya da kapatmak için yalnızca o listeyi düzenle.
 
@@ -41,9 +41,9 @@ Bunu denemek için: `npm run chat -- whatsapp unknown`. İlk mesajın hazır sü
 | Karar tablosu, denetim, sipariş kapısı | Hazır, test edildi |
 | Gerçek akış: bilet seçimi → teklif → koltuk ayırma → sipariş, uygunluk başvurusu, CRM | Hazır; sandbox'ın kurallarını uygulayan taklit API'ye karşı uçtan uca test edildi |
 | Üç kanal: sesli görüşme (tur tur), WhatsApp, e-posta | Hazır; aynı müşteri kaydı üzerinden |
-| Gerçek sandbox bağlantısı (`sandbox-client`, `real-api`) | **Yazıldı, hiç gerçek istek atılmadı.** İlk iş: `npm run sandbox:check` |
+| Gerçek sandbox bağlantısı (`sandbox-client`, `real-api`) | Hazır; gerçek sandbox'a karşı 1000 yapay müşteriyle denendi (SANDBOX.md: "1000 müşterinin tamamı") |
 | Anlama, mesaj yazma, onay kontrolü (model) | Claude Haiku 5.5 ile çalışıyor ve ölçüldü (`eval/RESULTS.md`); taklit sunucuya karşı uçtan uca denendi |
-| Tipi bilinmeyen müşteri: jenerik ilk mesaj, tipi cevaptan öğrenme, doğru bilet | Hazır; taklit sunucuya karşı test edildi. Gerçek müşteri kaydında hangi alanların geldiği henüz görülmedi |
+| Tipi bilinmeyen müşteri: jenerik ilk mesaj, tipi cevaptan öğrenme, doğru bilet | Hazır. Gerçek kayıtlarda tip her müşteride geliyor (`segment`, `interested_tier`); tip yoksa ve müşteri sorumuzu yanıtlamadan fiyat isterse herkese açık biletten teklif verilir |
 | Kademeli yayın, değerlendirici, dashboard, sunum | Yok |
 
 Agent'ı durdurmak için proje klasöründe `STOP` adlı boş bir dosya oluştur; silince kaldığı yerden devam eder.
@@ -54,6 +54,12 @@ Agent'ın hafızası yerel dosyadadır (`data/agent.db`): kime ne yazıldığı,
 Bu yüzden **gerçek sandbox'a karşı `npm start` komutunu takımda tek kişi çalıştırır.** İki bilgisayar aynı
 çalışmaya yazarsa ikincisi herkese ilk kez yazıyormuş gibi davranır: müşteriler çift mesaj alır, istekler
 `IDEMPOTENCY_CONFLICT` ile reddedilir. `npm start` bunu fark ederse durur ve nedenini söyler.
+
+Sandbox çalışması sıfırlanırsa ya da anahtar başka bir çalışmaya bağlanırsa eldeki hafıza eskir. `npm start` bunu
+kendisi fark eder: eski dosyayı `data/agent-eski-<tarih>.db` adıyla kenara alır (silmez) ve temiz hafızayla başlar.
+
+`.env` içinde olması gerekenler `.env.example` dosyasında. Son eklenenler: `LIMIT_REPLIES_PER_LEAD_PER_DAY=6`
+(bir müşteriye bir günde en çok kaç cevap), isteğe bağlı `SANDBOX_TIMEOUT_SECONDS` (varsayılan 30).
 
 Diğer herkes için güvenli komutlar: `npm run chat` (taklit sunucu), `npm run eval:extract` (yalnızca model),
 `npm run sandbox:check` (sandbox'tan yalnızca okur).

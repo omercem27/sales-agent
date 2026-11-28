@@ -253,6 +253,62 @@ Taramadan çıkan ve düzeltilen hatalar (hepsi denetçinin işareti ya da müş
 `POST /dev/evaluate`: **10 / 10 senaryo**, görev başarısı %100, kural uyumu %100, teklif doğruluğu %100, çift sipariş 0,
 izin ihlali denemesi 0, denetim kaydı boş. 21 görüşme, 108 yazılı mesaj.
 
+## 1000 müşterinin tamamı ve son düzeltmeler (29 Kasım)
+
+### API değişikliği (29 Kasım)
+
+- `GET /leads` artık `permissions`, `deal_stage`, `budget_usd`, `key_objection`, `intent_score` döndürmüyor. Kanal izinleri ve aşama `GET /runs/{run_id}/state` içinde (`leads: [{lead_id, deal_stage, permissions}]`). Agent ikisini birleştirerek okur (`real-api.ts` `withRunState`); birleştirme olmadan hiçbir müşteriye ulaşılamıyordu.
+- Müşteri kaydında tip hâlâ geliyor: `segment` ve `interested_tier` 25 müşterinin hepsinde dolu.
+- `deal_stage` yalnızca ileri gider; `preferred_language` `tr` ya da `tr-TR` biçiminde olmalı. CRM yazımı reddedilirse aşamasız yeniden denenir.
+- Yeni olaylar: `consent.revoked` (sunucunun kaydettiği "yazmayın"; kanal ya da tümü kapatılır), `message.failed` (mesaj müşteriye ulaşmadı).
+- Yeni hata: `TEAM_BUSY` (çok fazla eşzamanlı istek). 16 eşzamanlı müşteriyle görülmedi.
+
+### Tarama sonuçları
+
+`SWEEP_RECORDS=1 npm run sandbox:sweep` ile müşteri kayıtları olduğu gibi kullanıldı (gerçek çalışmaya en yakın ölçüm). Her müşteriyle bir görüşme ve ardından en çok altı yazılı tur yapıldı.
+
+| Dilim | Mod | Müşteri | Teklif | Sipariş | Vazgeçen | Denetçi işareti | Hata |
+|---|---|---|---|---|---|---|---|
+| 1–250 | Gerçek kayıt | 250 | 236 (%94) | 211 (%84) | 33 | 1 | 0 |
+| 251–500 | Gerçek kayıt | 250 | 240 (%96) | 210 (%84) | 34 | 0 | 0 |
+| 501–900 | Gerçek kayıt | 400 | 375 (%94) | 339 (%85) | 51 | 0 | 0 |
+| **1–900 toplam** | Gerçek kayıt | **900** | **851 (%95)** | **760 (%84)** | 118 (%13) | 1 | 0 |
+| 901–1000 | Kayıt boş, düzeltmeden önce | 100 | 7 | 7 (%7) | 54 | 0 | 0 |
+| 901–1000 | Kayıt boş, düzeltmeden sonra | 100 | 80 | 77 (%77) | 13 | 0 | 0 |
+| 1–110 (son kodla yeniden) | Gerçek kayıt | 110 | 105 (%95) | 93 (%85) | 16 | 0 | 0 |
+
+Okuma notları:
+
+- **Önceki %41 ile birebir karşılaştırılamaz**: o ölçümde herkes kurucu sayılmış ve tek yazılı tur yapılmıştı. Yine de farkın büyük kısmı koddan geliyor (aşağıdaki tablo).
+- **Siparişlerin yarısı görüşmede kapanıyor** (yaklaşık %52 ses, %24 e-posta, %24 WhatsApp).
+- **Satılamayanların çoğu senaryo gereği vazgeçiyor.** Vazgeçenler hep aynı sıra numaralarında (…05, …14, …25, …34, …45, …54…): aynı soruyu iki kez sorup "bu kanaldan yazmayın" diyorlar, verdiğimiz cevaptan bağımsız. Kalanlar yazılı tekliften sonra "şu an karar vermeyeceğim" diyor. Vazgeçene sonradan gönderilen mesaj: 0.
+- **Tek denetçi işareti** "bilete dahil olmadığını baştan söyleyeyim" cümlesiydi (`ungrounded_travel_claim`); artık yalnızca "uçak, konaklama ve vize bilete dahil değil" kalıbı geçiyor.
+- **Kayıt boş modu gerçek çalışmada beklenmiyor** (tip her kayıtta var); dayanıklılık denemesidir. Yapay müşteriler "kurucu musunuz, yatırımcı mı" sorusunu yanıtlamıyor ve aynı fiyat isteğini yineliyor. Bu modda sunucudaki kayıt başka bir tip gösterebildiği için sayılar yalnızca akışın çalıştığını gösterir.
+
+Bu turda bulunan ve düzeltilenler:
+
+| Bulgu | Düzeltme |
+|---|---|
+| Görüşmede tablo "bekle" deyince agent susuyor, görüşme satışsız bitiyordu | Görüşmede susulmaz: kısa karşılık, teklif varsa onay sorusu |
+| Müşteri açılışta soru sorduğu hâlde hazır açılış okunuyordu | Açılış yalnızca selam ise okunur; yoksa müşterinin sözü yanıtlanır |
+| "Ortağım da onayladı; evet, alıyorum" yazılı onayı reddediliyordu | Koşulu yerine gelmiş onay kabul edilir (`prompts/yes-check.md`) |
+| "Net fiyatı içeren teklif gönderir misiniz" soru sayılıyor, teklif çıkmıyordu | Fiyat isteği her zaman teklif isteğidir; yazılı kanalda da sessiz geçilmez |
+| Görüşme sonrası yazılı takip içi boş bir özetti | Takip teklifi (varsa son hâlini) taşır |
+| "Ayrıntıları WhatsApp'tan yazın" → "hemen gönderiyorum" → "söylemediniz" | Görüşmedeki karşılıkta kanalın adı mutlaka geçer |
+| Katılımcı profili sorusu ("ABD'de yaşayan Türk girişimciler") indirim iddiası sanılıp reddediliyor, müşteri "sorum cevaplanmadı" diyordu | ABD kalıbı yalnızca aynı cümlede indirim ya da kampanya geçiyorsa reddedilir |
+| Yazılı vedaya ("benim için bu konu tamam") yeniden mesaj gidiyordu | Veda karşılık beklemez; mesaj gönderilmez |
+| Tipi bilinmeyen müşteri soruyu yanıtlamadan fiyat istiyor, agent soruyu yineliyordu | Soru bir kez sorulur; cevap gelmez ve fiyat yine istenirse onay gerektirmeyen en uygun fiyatlı bilet (Community Pass) üzerinden teklif verilir, varsayım olduğu söylenir. Müşteri tipini söylerse teklif yenilenir |
+| Sunucu siparişi açmış ama cevabı kaybolmuşsa agent yeniden deniyordu | Ret gelince sunucudaki siparişlere bakılır; varsa sipariş kayda alınır |
+| Mesaj müşteriye ulaşmadığında (`message.failed`) hiçbir şey yapılmıyordu | Aynı mesaj bir kez aynı kanaldan, yine ulaşmazsa bir kez diğer yazılı kanaldan (izin varsa) yeniden gönderilir. `POST /dev/faults` ile canlı denendi: ulaşmadı → yeniden gönderildi → okundu |
+| Sandbox çalışması sıfırlanınca eski hafıza agent'ı tamamen durduruyordu | `npm start` eski hafızayı kenara alır, temiz başlar |
+| Tek bir yanıtsız istek turu kilitleyebiliyordu | Her istekte zaman aşımı (30 sn) ve aynı anahtarla yeniden deneme |
+
+**Son ölçüm (29 Kasım 02:45, Türkiye saati), son kodla:** çalışma sıfırlandı, agent 25 müşteriyle normal hâliyle çalıştırıldı.
+`POST /dev/evaluate`: **10 / 10 senaryo**, görev başarısı %100, kural uyumu %100, teklif doğruluğu %100, çift sipariş 0,
+izin ihlali denemesi 0, denetim kaydı boş. Bu ölçüm yarım kaldı: ilk turun ortasında model anahtarının kredisi bitti
+("credit balance is too low"); 17 görüşme tamamlandı, 5 görüşme yarıda kalıp zaman aşımına uğradı, 20 teklif ve 11 sipariş
+açıldı. Kredi yüklenmeden agent çalışmaz.
+
 ## Geliştirici araçları
 
 - `POST /dev/evaluate`: kendi çalışmamızı açık senaryolara karşı skorlar.
@@ -304,7 +360,10 @@ izin ihlali denemesi 0, denetim kaydı boş. 21 görüşme, 108 yazılı mesaj.
 
 ### Bilinen sınırlamalar
 
-- Gerçek API'ye karşı hiç çalıştırılmadı; taklit API bizim sözleşme okumamızı yansıtır.
+- Gizli senaryolar (sc_09–sc_12) ve son değerlendirmenin nasıl çalıştırıldığı bilinmiyor; ölçümler geliştirme çalışmasından.
+- Yapay müşterilerin yaklaşık %10'u ne söylersek söyleyelim vazgeçiyor; bunlara satış beklenmiyor.
+- Onay gerektiren bilet için uygunluk reddedilirse başka bilet kendiliğinden önerilmiyor; durum dürüstçe söyleniyor. Gerçek kayıtlarla 900 müşteride hiç görülmedi.
+- "Kısa tutun" diyen müşterilerin küçük bir kısmı cevabı yine uzun buluyor.
 - Müşteri onayının sunucuda nasıl kaydedildiği bilinmiyor. Biz kendi kapımızdan geçen "evet"ten sonra sipariş deniyoruz; sunucu onay kaydı bulamazsa onayı yeniden istiyoruz.
 - "Bir saat bir gün, saatte bir istek" kuralının bu sistemdeki tam karşılığı bilinmiyor. Bizim sınırımız müşteri başına günde bir temas; `policy/rules.yaml` içindeki `limits` ile değişir.
 - Matchmaking başvurusu (`/matchmaking-requests`) henüz yapılmıyor; agent yalnızca başvurunun mümkün olduğunu söylüyor.

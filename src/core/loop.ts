@@ -92,6 +92,9 @@ export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<Day
     }
   }
 
+  // Ulaşmayan mesajlar yeniden kuyruğa girer; aşağıdaki gönderimle aynı turda çıkar.
+  for (const event of events) if (event.kind === "delivery") retryDelivery(deps, event.messageId, today);
+
   // 2. Dünden kalan cevaplar, bizim başlatacağımız her şeyden önce.
   await flush(deps, today, summary, stopped);
 
@@ -160,6 +163,34 @@ function splitSubject(text: string): { subject: string; body: string } {
   return match ? { subject: match[1].trim(), body: match[2].trim() } : { subject: "Girişimciler Global Connect 2027", body: text };
 }
 
+/** Yeniden gönderilen mesajın anahtar eki: ilk deneme aynı kanaldan, ikincisi diğer yazılı kanaldan. */
+const RETRY = ":yeniden";
+
+/**
+ * Sunucu, gönderdiğimiz mesajın müşteriye ulaşmadığını bildirdi (`message.failed`). Müşteri o mesajı görmedi:
+ * aynı metin bir kez aynı kanaldan, o da ulaşmazsa bir kez diğer yazılı kanaldan (izin varsa) yeniden gönderilir.
+ * Üçüncü deneme yapılmaz. Tekrarlanan olay ikinci bir kopya çıkarmaz (kuyruk anahtarı aynıdır).
+ */
+export function retryDelivery(deps: Deps, messageId: string, today: number): boolean {
+  const { store } = deps;
+  const key = store.getMeta(`msg:${messageId}`);
+  const original = key ? store.outbound(key) : undefined;
+  if (!key || !original || original.status !== "sent") return false;
+  const attempts = key.split(RETRY).length - 1;
+  if (attempts >= 2) return false;
+  let channel = original.channel as MessageChannel;
+  let text = original.text;
+  if (attempts === 1) {
+    const other: MessageChannel = channel === "email" ? "whatsapp" : "email";
+    if (!checkConsent(store.getLead(original.leadId), other).ok) return false;
+    // E-postadan WhatsApp'a geçerken konu satırı düşer; tersinde konu gönderim anında eklenir.
+    if (channel === "email") text = splitSubject(text).body;
+    channel = other;
+  }
+  store.markOutbound(key, "failed", today, "sunucu: mesaj müşteriye ulaşmadı");
+  return store.enqueue({ ...original, key: `${key}${RETRY}`, day: today, channel, text });
+}
+
 /** Kuyruktaki, günü gelmiş mesajları gönderir. */
 async function flush(deps: Deps, today: number, summary: DaySummary, stopped: () => boolean): Promise<void> {
   const { api, store } = deps;
@@ -192,9 +223,12 @@ async function flush(deps: Deps, today: number, summary: DaySummary, stopped: ()
 
     if (result.ok) {
       store.markOutbound(message.key, "sent", today);
-      // Aşama ve sayaçlar, mesaj gerçekten gidince ilerler.
-      lead = afterAction(lead, message.action);
-      store.saveLead(lead);
+      if (result.messageId) store.setMeta(`msg:${result.messageId}`, message.key);
+      // Aşama ve sayaçlar, mesaj gerçekten gidince ilerler. Yeniden gönderimde ilerlemez: ilk gönderimde ilerlemişti.
+      if (!message.key.includes(RETRY)) {
+        lead = afterAction(lead, message.action);
+        store.saveLead(lead);
+      }
       summary.sent++;
       continue;
     }

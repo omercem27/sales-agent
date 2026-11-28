@@ -248,6 +248,14 @@ export class Store {
     }));
   }
 
+  /** Kuyruktaki ya da gönderilmiş tek bir mesaj, anahtarıyla. */
+  outbound(key: string): (QueuedMessage & { status: string }) | undefined {
+    const r = this.db
+      .prepare("SELECT key, lead_id, day, channel, text, action, rule_id, is_reply, status FROM messages WHERE key = ? AND direction = 'out'")
+      .get(key) as Record<string, any> | undefined;
+    return r && { key: r.key, leadId: r.lead_id, day: r.day, channel: r.channel, text: r.text, action: r.action, ruleId: r.rule_id, isReply: r.is_reply === 1, status: r.status };
+  }
+
   markOutbound(key: string, status: "sent" | "failed" | "cancelled", day: number, detail?: string): void {
     this.db.prepare("UPDATE messages SET status = ?, day = ?, detail = ? WHERE key = ?").run(status, day, detail ?? null, key);
   }

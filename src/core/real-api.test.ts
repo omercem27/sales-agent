@@ -48,6 +48,10 @@ describe("sunucu verisinin bizim tiplerimize çevrilmesi", () => {
 
   test("izin alanı okunamıyorsa kanal KAPALI sayılır: emin olmadan temas kurulmaz", () => {
     assert.deepEqual(toLeadSeed({ lead_id: "x", market: "EU_AND_UK" }).consent, { voice: false, whatsapp: false, email: false });
+    // Kayıtta tip yoksa ilgilendiği bilet tipi gösterir; tip varsa o geçerlidir.
+    assert.equal(toLeadSeed({ lead_id: "x", interested_tier: "pass_founder" }).segment, "founder");
+    assert.equal(toLeadSeed({ lead_id: "x", segment: "investor", interested_tier: "pass_founder" }).segment, "investor");
+    assert.equal(toLeadSeed({ lead_id: "x" }).segment, undefined);
     assert.deepEqual(toLeadSeed({ lead_id: "x", permissions: { whatsapp: "granted", email: "opted_out", voice: { consent: true } } }).consent, {
       voice: true,
       whatsapp: true,

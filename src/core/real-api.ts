@@ -144,7 +144,8 @@ export function withRunState(leads: Json[], state: Json | undefined): Json[] {
 }
 
 export function toLeadSeed(lead: Json): LeadSeed {
-  const segment = first(lead, "segment");
+  // Kayıtta tip yoksa ilgilendiği bilet tipi gösterir (pass_founder → kurucu).
+  const segment = first(lead, "segment") ?? TIER_SEGMENT[String(first(lead, "interested_tier") ?? "")];
   return {
     id: first(lead, "lead_id", "id"),
     region: toRegion(first(lead, "lead_market", "market", "region")),
@@ -238,6 +239,10 @@ export function toEvent(event: Json): ApiEvent {
     // Kanal okunamadıysa temkinli yön: bütün kanallar kapalı sayılır.
     const scope = payload.scope === "channel" && channel ? "channel" : "all";
     return { kind: "consent", eventId, leadId, scope, ...(scope === "channel" ? { channel } : {}) };
+  }
+  if (type === "message.failed" || type === "message.bounced" || type === "message.undelivered") {
+    const messageId = first(payload, "message_id") ?? first(event, "message_id");
+    if (messageId) return { kind: "delivery", eventId, leadId, messageId: String(messageId) };
   }
   return { kind: "other", eventId, type, leadId };
 }
@@ -368,7 +373,7 @@ export class RealApi implements SalesApi {
     );
     if (!result.ok) return result;
     if (result.value.thread_id) this.threads.set(threadKey, result.value.thread_id);
-    return { ok: true };
+    return { ok: true, ...(result.value.message_id ? { messageId: String(result.value.message_id) } : {}) };
   }
 
   async requestQuote(input: { leadId: string; tierId: string; quantity: number; campaignCode?: string; idempotencyKey: string }): Promise<QuoteResult> {

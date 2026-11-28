@@ -99,6 +99,8 @@ export type Lead = {
   wantsBrief?: boolean;
   /** Müşteriye tipini kaç kere sorduk. Sınır: rules.yaml limits.role_asks_per_lead. */
   roleAsks?: number;
+  /** Tipini sorduk, cevap gelmedi; teklif herkese açık bilet üzerinden verildi (bkz. pipeline.ts `openTier`). */
+  assumedTier?: boolean;
   /** Tipi en son kaçıncı mesajımızda sorduk. Arka arkaya iki mesajda sorulmaz. */
   roleAskedAt?: number;
   /** Müşterinin son anlaşılır mesajında yazdığı dil. Bizim başlattığımız mesajlar (takip, teklif, onay sonucu) bu dilde yazılır. */

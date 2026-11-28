@@ -97,6 +97,24 @@ export function buildState(lead: Lead, ctx: Context, understanding?: Understandi
   };
 }
 
+/**
+ * Hazır olma puanı: teklif için doğru an mı?
+ * İlk sürüm bilerek basittir ve tahmindir; değerlendirici sonuçlarına göre geliştirilecek.
+ *   low  — henüz anlaşılır bir şey yazmadı, sinirli ya da hayıra yakın
+ *   high — bilet seçmeye yetecek bilgiyi verdi (günlerini ve kişi sayısını söyleyen müşteri ilgilidir)
+ *   mid  — konuşuyor ama bilgi eksik
+ */
+export function scoreReadiness(input: {
+  engaged: boolean;
+  facts: Facts;
+  tone: Understanding["tone"];
+  purchase: Understanding["purchase"];
+}): Lead["readiness"] {
+  if (!input.engaged || input.tone === "irritated") return "low";
+  if (input.purchase === "leaning_no" || input.purchase === "explicit_no") return "low";
+  return factsComplete(input.facts) ? "high" : "mid";
+}
+
 /** Modelin anladığını kayda işler ve bilgiler tamamlandıysa aşamayı ilerletir. */
 export function absorb(lead: Lead, u: Understanding): Lead {
   const union = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
@@ -109,13 +127,15 @@ export function absorb(lead: Lead, u: Understanding): Lead {
   };
   const stage =
     (lead.stage === "new" || lead.stage === "contacted") && factsComplete(facts) ? "discovered" : lead.stage;
+  const engaged = lead.engaged || u.quality === "clear";
   return {
     ...lead,
     facts,
     stage,
+    readiness: scoreReadiness({ engaged, facts, tone: u.tone, purchase: u.purchase }),
     // Anlaşılır bir mesaj geldiyse netleştirme sayacı sıfırlanır.
     clarifyAsked: u.quality === "clear" ? false : lead.clarifyAsked,
-    engaged: lead.engaged || u.quality === "clear",
+    engaged,
     guarded: lead.guarded || u.declinedInfo === true,
     // Müşteri sakin bir mesajla geri döndüyse yorgunluk kalkar. Sinirli mesajda R108 yeniden işaretler.
     fatigue: u.quality === "clear" && u.tone !== "irritated" ? "normal" : lead.fatigue,

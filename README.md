@@ -21,8 +21,21 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 | `npm run policy:check` | Karar tablosunun katman katman özeti |
 | `npm run decide -- '{"purchase":"deferred"}'` | Tek bir durumu elle dene: hangi kural çalışıyor |
 | `npm run trial -- reset` | Müşteri rolüyle çok adımlı deneme konuşması; komutlar `scripts/trial.ts` başında |
+| `npm run simulate` | 21 günlük simülasyon, taklit API ve yazılı müşterilerle; `-- 143` ile 1001 müşteri |
 
 `policy/rules.yaml` ya da `policy/tests.yaml` dosyasını her değiştirdiğinde `npm test` çalıştır.
+
+## Durum
+
+| Parça | Durum |
+|---|---|
+| Karar tablosu, denetim, sipariş kapısı | Hazır, test edildi |
+| Veritabanı, gönderim kuyruğu, saatlik döngü | Hazır; taklit API'ye karşı 21 gün uçtan uca test edildi |
+| Organizatör API bağlantısı | **Yok.** `src/core/api.ts` arayüzünü uygulayan tek dosya yazılacak (doküman bekleniyor) |
+| Anlama ve mesaj yazma (model) | **Yok.** `src/brain/brain.ts` arayüzünü uygulayan sürüm yazılacak (model anahtarı bekleniyor) |
+| Sesli görüşme, kademeli yayın, değerlendirici, dashboard | Yok |
+
+Agent'ı durdurmak için proje klasöründe `STOP` adlı boş bir dosya oluştur; silince kaldığı yerden devam eder.
 
 ## Nerede ne var
 
@@ -39,6 +52,12 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 | `src/brain/conversation.test.ts` | Gerçek bir deneme konuşmasının çok adımlı testi |
 | `eval/extract-cases.yaml` | Anlama test seti: gerçek müşteri mesajları ve beklenen sonuçlar |
 | `src/guard/` | Gönderim öncesi denetim ve sipariş kapısı |
+| `src/core/api.ts` | Organizatör API'sinin bizim tanımladığımız arayüzü |
+| `src/core/db.ts` | Veritabanı: müşteriler, konuşmalar, kuyruk, teklifler, siparişler, karar günlüğü |
+| `src/core/pipeline.ts` | Tek bir olayı baştan sona işler; mesajı kuyruğa yazar |
+| `src/core/loop.ts` | Bir günü çalıştırır: olaylar, gönderim, yeni gün kararları, CRM |
+| `src/core/fake-api.ts`, `eval/personas.ts` | Taklit API ve yazılı müşteri senaryoları |
+| `src/brain/brain.ts`, `templates.ts` | Model arayüzü, model yokken kullanılan sahte beyin, güvenli şablonlar |
 
 ## Kurallar
 

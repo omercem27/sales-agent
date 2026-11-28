@@ -30,6 +30,8 @@ export type Limits = {
   offers_per_lead: number;
   confirmation_asks_per_quote: number;
   unanswered_touches_before_pause: number;
+  /** Bizim başlattığımız iki temas arasında en az kaç gün. */
+  days_between_touches: number;
   cooldown_days_after_irritation: number;
   default_later_days: number;
   never_send_to_closed_channel: boolean;
@@ -197,6 +199,10 @@ export type Counters = {
   confirmationAsksForQuote: number;
   unansweredTouches: number;
   lastCallSent: boolean;
+  /** Bu müşteriye en son mesaj gönderdiğimiz gün. */
+  lastOutboundDay?: number;
+  /** "Daha seyrek yazın" dediyse temas aralığı iki katına çıkar. */
+  cadence?: "normal" | "halved";
   /** İzni açık en az bir kanal var mı? */
   anyChannelOpen: boolean;
 };
@@ -268,6 +274,15 @@ export function applyLimits(
     counters.today < counters.notBefore
   ) {
     return block("respect_not_before");
+  }
+  // Her gün yazılmaz. Yalnızca yeni gün kararları için: müşteri yazdıysa aralık beklenmez.
+  const gap = limits.days_between_touches * (counters.cadence === "halved" ? 2 : 1);
+  if (
+    counters.event === "day_tick" &&
+    counters.lastOutboundDay !== undefined &&
+    counters.today - counters.lastOutboundDay < gap
+  ) {
+    return block("days_between_touches");
   }
   if (OFFER_ACTIONS.includes(action) && counters.offersMade >= limits.offers_per_lead) {
     return block("offers_per_lead");

@@ -150,6 +150,18 @@ Modelin kendisi değişmez; değişen, modele verdiğimiz bilgi ve seçeneklerdi
 
 **Sınırı:** 21 tur ve 1000 müşteri küçük bir veri. Sipariş günler sonra geldiği için erken sinyallere bakılır (cevap oranı, ton, aşama ilerlemesi). Az örnekten ders çıkarmak gürültüyü öğrenmek olur; alt sınır bu yüzden var.
 
+### Yazılan çekirdek
+
+Madde 1-4, 7-10 arası artık kodda:
+
+- **`src/core/api.ts`** organizatör API'sinin bizim tanımladığımız arayüzü. Gerçek API için tek dosya yazılacak.
+- **`src/core/db.ts`** tek tabloda iki yönlü konuşma; giden satırlar aynı zamanda gönderim kuyruğu. Anahtar karardan türetilir (`müşteri:gün:olay:aksiyon`), aynı karar tekrar işlense de tek mesaj çıkar.
+- **`src/core/pipeline.ts`** hiçbir şey göndermez, kuyruğa yazar. Taslak denetimden geçemezse bir kere yeniden yazdırılır, yine geçemezse güvenli şablon kullanılır.
+- **`src/core/loop.ts`** gönderir. İzin, gönderim anında yeniden denetlenir: mesaj kuyruğa girdikten sonra müşteri kanalı kapatmış olabilir. Sunucu izin ihlali bildirirse gönderim herkes için durur.
+- **Bizim başlattığımız temaslar arasında en az iki gün** bırakılır (`limits.days_between_touches`); sessiz müşteriye 1., 3. ve 5. gün yazılır, sonra durulur.
+
+Simülasyon (`npm run simulate -- 143`): 1001 müşteri, 21 gün, 12 saniye, sıfır ihlal. Bu süre model ve gerçek API gecikmesini içermez; yalnızca kendi kodumuzun darboğaz olmadığını gösterir.
+
 ### 13. Operasyon tek noktaya bağlı kalmaz
 
 - Agent'ı çalıştıran bilgisayar prizde, uyku kapalı.

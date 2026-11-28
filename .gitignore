@@ -15,6 +15,9 @@ dist/
 *.sqlite
 data/
 
+# Durdurma düğmesi: yerel bir kontrol dosyasıdır
+STOP
+
 # Sistem ve editör dosyaları
 .DS_Store
 *.log

@@ -248,6 +248,16 @@ describe("sınırlar", () => {
     );
   });
 
+  test("her gün yazılmaz: bizim başlattığımız temaslar arasında en az iki gün", () => {
+    assert.equal(limit("follow_up", 5, { today: 5, lastOutboundDay: 4 }).blockedBy, "days_between_touches");
+    assert.equal(limit("follow_up", 5, { today: 5, lastOutboundDay: 3 }).sendMessage, true);
+    // "Daha seyrek yazın" diyen müşteride aralık iki katı.
+    assert.equal(limit("follow_up", 5, { today: 6, lastOutboundDay: 3, cadence: "halved" }).blockedBy, "days_between_touches");
+    assert.equal(limit("follow_up", 5, { today: 7, lastOutboundDay: 3, cadence: "halved" }).sendMessage, true);
+    // Müşteri yazdıysa cevap için aralık beklenmez.
+    assert.equal(limit("answer", 3, { today: 5, lastOutboundDay: 4, event: "customer_message" }).sendMessage, true);
+  });
+
   test("son çağrı bir kere yapılır", () => {
     assert.equal(limit("last_call", 5, { unansweredTouches: 3 }).sendMessage, true);
     assert.equal(limit("last_call", 5, { lastCallSent: true }).blockedBy, "last_call_once");

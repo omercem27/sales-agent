@@ -136,6 +136,8 @@ limits:
   offers_per_lead: 2                 # ilk teklif + değişiklik isteğine bağlı bir yenileme
   confirmation_asks_per_quote: 2     # teklif mesajındaki kapanış sorusu + en çok bir hatırlatma
   unanswered_touches_before_pause: 3
+  days_between_touches: 2            # bizim başlattığımız iki temas arasında en az kaç gün (her gün yazılmaz);
+                                     # "daha seyrek yazın" diyen müşteride iki katı
   cooldown_days_after_irritation: 3
   default_later_days: 3              # "sonra yaz" dedi ama zaman vermedi
   never_send_to_closed_channel: true

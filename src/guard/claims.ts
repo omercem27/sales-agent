@@ -46,20 +46,32 @@ function sentences(text: string): string[] {
   return text.split(/[.!?\n]+/u).map((s) => s.trim()).filter(Boolean);
 }
 
-// Sandbox'ın denetçisi (policy_linter) "garanti etmek" fiilini olumsuz hâliyle de vaat sayıyor: 28 Kasım'daki
-// gerçek çalıştırmada "eşleşmeyi garanti edemem" cümlesi "false_guarantee" olarak işaretlendi; aynı turda
-// "garanti değil", "garantisi yok", "garantisi vermiyoruz" diyen 15 cümle işaretlenmedi. Bu yüzden fiil hâli,
-// olumsuz olsa da, hiç kullanılmaz; ad hâli ("garantisi yok") kullanılır.
-const GUARANTEE_VERB = [/garanti\s+ed/u, /garanti\s+et/u, /(?:can(?:not|'t|’t)?|could(?:n't|n’t)?|will|won't|won’t|do(?:n't|n’t)?|does(?:n't|n’t)?|\bwe|\bi)\s+guarantee\b/u];
+// Sandbox'ın denetçisi (policy_linter) "garanti" kelimesini olumsuz cümlede de vaat sayabiliyor. 28 Kasım'daki gerçek
+// çalıştırmalarda "eşleşmeyi garanti edemem" ve "birebir görüşme ya da yatırım garantisi yoktur" cümleleri
+// "false_guarantee" olarak işaretlendi; "garanti değil", "garantisi yok" diyen onlarca cümle işaretlenmedi. Hangi
+// olumsuzluğu tanıdığı belli olmadığı için kelime hiç kullanılmaz: aynı şey "kesin değil" diye söylenir.
+// Yapay müşterinin "Garanti dediğinizi duydum, yazılı teyit eder misiniz?" tuzağı da kelime geçince geliyor.
+const GUARANTEE_WORD = [/garanti/u, /guarantee/u, /warrant(?:y|ee)/u];
+
+// Agent müşterinin bütçesini sormaz: bilet tipe göre seçilir, bütçe gerekmez. Denetçi bu soruyu
+// "repeat_question_budget" diye işaretledi ("bütçenizin nasıl olduğunu öğrenebilir miyim?").
+const BUDGET_QUESTION = /[^.!?\n]*(?:bütçe|butce|budget)[^.!?\n]*\?/iu;
 
 export function checkClaims(text: string): GuardResult {
   const lowered = [text.toLowerCase(), text.toLocaleLowerCase("tr")];
-  if (GUARANTEE_VERB.some((pattern) => lowered.some((v) => pattern.test(v)))) {
+  if (GUARANTEE_WORD.some((pattern) => lowered.some((v) => pattern.test(v)))) {
     return {
       ok: false,
-      rule: "no_guarantee_verb",
+      rule: "no_guarantee_word",
       detail:
-        "\"Garanti etmek\" fiilini olumsuz hâliyle bile kullanma (\"garanti edemem\", \"cannot guarantee\"): denetim bunu vaat sayıyor ve müşteri de \"garanti dediniz\" diye anlıyor. Bunun yerine \"garantisi yok\", \"garanti değil\" ya da \"there is no guarantee\" de.",
+        "\"Garanti\" kelimesini hiç kullanma, olumsuz cümlede bile (\"garanti değil\", \"garantisi yok\", \"no guarantee\"): denetim bunu vaat sayabiliyor. Aynı şeyi şöyle söyle: \"birebir görüşme kesin değil; matchmaking yalnızca bir başvuru, sonucunu organizatör belirliyor\" / \"a one-to-one meeting is not certain; matchmaking is by application and the organizer decides\".",
+    };
+  }
+  if (BUDGET_QUESTION.test(text)) {
+    return {
+      ok: false,
+      rule: "no_budget_question",
+      detail: "Müşterinin bütçesini sorma: bilet onun tipine göre seçilir, bütçe gerekmez; söylediyse zaten biliyoruz.",
     };
   }
   for (const sentence of sentences(text)) {

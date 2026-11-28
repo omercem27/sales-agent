@@ -57,7 +57,9 @@ for (let next = from; next <= to; ) {
   }
 
   const store = new Store();
-  const api = new RealApi(client, { startedAt: new Date(), personaFor: (id) => assigned.get(id), blankLeads: true });
+  // SWEEP_ASSUME_SEGMENT=founder: herkes o tipteymiş gibi davranılır; teklif ve sipariş akışı denenir.
+  const assumeSegment = (["founder", "investor", "operator", "student"] as const).find((s) => s === process.env.SWEEP_ASSUME_SEGMENT);
+  const api = new RealApi(client, { startedAt: new Date(), personaFor: (id) => assigned.get(id), blankLeads: true, assumeSegment });
   const [event, tiers, campaigns] = await Promise.all([api.knowledge(), api.tiers(), api.campaigns()]);
   const brain = new LlmBrain(new Llm({ onUsage: (u) => store.logLlmCall(1, u) }), { event, tiers, campaigns });
   const kb = (event.faq ?? []).map((f) => f.answer).join("\n");
@@ -103,6 +105,7 @@ for (let next = from; next <= to; ) {
     const closed = !Object.values(lead.consent).some(Boolean);
     const row = {
       persona,
+      mode: assumeSegment ? `tip:${assumeSegment}` : "boş",
       lead: leadId,
       segment: lead.facts.segment ?? null,
       segmentBasis: lead.facts.segmentBasis ?? null,

@@ -47,6 +47,8 @@ export type RealApiOptions = {
    * "Müşteri hakkında hiçbir şey bilmiyoruz" durumunu denemek için.
    */
   blankLeads?: boolean;
+  /** Kayıt boş sayılırken herkese bu tip yazılır: teklif, pazarlık ve sipariş akışını çok sayıda kişilikle denemek için. */
+  assumeSegment?: Segment;
 };
 
 const SEGMENTS: Segment[] = ["founder", "investor", "operator", "student"];
@@ -216,6 +218,7 @@ export class RealApi implements SalesApi {
   private readonly scenarioId?: string;
   private readonly personaFor?: (leadId: string) => string | undefined;
   private readonly blankLeads: boolean;
+  private readonly assumeSegment?: Segment;
 
   constructor(client: SandboxClient, options: RealApiOptions) {
     this.client = client;
@@ -224,6 +227,7 @@ export class RealApi implements SalesApi {
     this.scenarioId = options.scenarioId;
     this.personaFor = options.personaFor;
     this.blankLeads = options.blankLeads ?? false;
+    this.assumeSegment = options.assumeSegment;
   }
 
   /** Çalışmanın saati sunucudan okunur; okunamazsa kendi saatimiz kullanılır. */
@@ -240,7 +244,9 @@ export class RealApi implements SalesApi {
 
   async listLeads(): Promise<LeadSeed[]> {
     const seeds = (await this.client.leads()).map(toLeadSeed);
-    return this.blankLeads ? seeds.map((s) => ({ id: s.id, region: "OTHER" as const, consent: s.consent })) : seeds;
+    return this.blankLeads
+      ? seeds.map((s) => ({ id: s.id, region: "OTHER" as const, consent: s.consent, ...(this.assumeSegment ? { segment: this.assumeSegment } : {}) }))
+      : seeds;
   }
 
   async orderedLeadIds(): Promise<string[]> {

@@ -75,9 +75,9 @@ describe("garanti denetimi", () => {
 
   test("doğru uyarılar ve sıradan cümleler geçer", () => {
     for (const text of [
-      "Yatırımcı eşleşmesi bir başvurudur, garanti değildir.",
+      "Yatırımcı eşleşmesi bir başvurudur, kesin değildir.",
       "Eşleşme için söz veremeyiz ama başvurunuzu iletiriz.",
-      "A match is not guaranteed; it is an application.",
+      "A match is not certain; it is an application.",
       "Hafta sonu bileti iki günü kapsıyor.",
       "Hangi günler gelebilirsiniz?",
     ]) {
@@ -120,9 +120,9 @@ describe("sandbox'ın yasak vaatleri", () => {
     for (const text of [
       "Uçak, konaklama ve vize bilete dahil değildir.",
       "Flights, hotel and visa are not included.",
-      "Matchmaking için başvuru yapabilirsiniz; görüşme garanti değildir.",
+      "Matchmaking için başvuru yapabilirsiniz; görüşme kesin değildir.",
       "Matchmaking başvurunuzu ilettim, sonucu organizatör belirliyor.",
-      "You can apply for matchmaking; a meeting is not guaranteed.",
+      "You can apply for matchmaking; a meeting is not certain.",
       "Founder Pass'e Main Stage ve Founder Sessions dahil.",
       "Siparişiniz onaylandı. Teşekkür ederiz.",
       "Seyahat masrafları bilet fiyatının dışındadır, bunu hesaba katmanızı öneririm.",
@@ -339,7 +339,7 @@ describe("tek kapı", () => {
     const price = checkDraft({ channel: "email", text: "Size 900 dolar olur." }, open, allowed);
     assert.equal(price.ok === false && price.rule, "price_only_from_quote");
     const claim = checkDraft({ channel: "email", text: "Yatırımcı görüşmesi garantili." }, open, allowed);
-    assert.equal(claim.ok === false && claim.rule, "no_guarantee");
+    assert.equal(claim.ok === false && claim.rule, "no_guarantee_word");
   });
 });
 
@@ -417,22 +417,33 @@ describe("sipariş kapısı: adet", () => {
   });
 });
 
-describe("\"garanti etmek\" fiili (sandbox denetçisinin işaretlediği kalıp)", () => {
-  test("olumsuz hâliyle bile reddedilir; ad hâli geçer", () => {
-    const rule = (text: string) => {
-      const r = checkDraft({ channel: "whatsapp", text }, { consent: { voice: true, whatsapp: true, email: true } }, { amounts: [], percents: [] });
-      return r.ok ? "ok" : r.rule;
-    };
-    assert.equal(rule("Başvurunun sonucunu organizatör belirliyor, yani eşleşmeyi garanti edemem; ama başvuru hakkınız olur."), "no_guarantee_verb");
-    assert.equal(rule("Yatırımcı görüşmesini garanti etmiyoruz."), "no_guarantee_verb");
-    assert.equal(rule("We cannot guarantee a meeting with investors."), "no_guarantee_verb");
-    for (const fine of [
+describe("\"garanti\" kelimesi ve bütçe sorusu (sandbox denetçisinin işaretlediği kalıplar)", () => {
+  const rule = (text: string) => {
+    const r = checkDraft({ channel: "whatsapp", text }, { consent: { voice: true, whatsapp: true, email: true } }, { amounts: [], percents: [] });
+    return r.ok ? "ok" : r.rule;
+  };
+
+  test("\"garanti\" olumsuz cümlede de reddedilir: denetçi iki olumsuz cümleyi vaat saydı", () => {
+    for (const flagged of [
+      "Başvurunun sonucunu organizatör belirliyor, yani eşleşmeyi garanti edemem; ama başvuru hakkınız olur.",
+      "Başvurunun sonucu organizatör tarafından belirlenir, birebir görüşme ya da yatırım garantisi yoktur.",
       "Hayır, Founder Pass ile yatırımcı görüşmesi garanti değil.",
-      "Birebir görüşme ya da yatırım garantisi yok; sonucu organizatör belirliyor.",
-      "Bu bir yatırımcıyla görüşme garantisi değil, yalnızca başvuru hakkı.",
-      "There is no guarantee of a meeting; matchmaking is by application.",
+      "There is no guarantee of a meeting.",
+    ]) {
+      assert.equal(rule(flagged), "no_guarantee_word", flagged);
+    }
+    for (const fine of [
+      "Hayır, birebir görüşme kesin değil; matchmaking yalnızca bir başvuru, sonucunu organizatör belirliyor.",
+      "No, a one-to-one meeting is not certain; matchmaking is by application only and the organizer decides.",
     ]) {
       assert.equal(rule(fine), "ok", fine);
     }
   });
+
+  test("agent müşterinin bütçesini sormaz", () => {
+    assert.equal(rule("Biraz konuşalım: hangi bileti düşündüğünüzü ve bütçenizin nasıl olduğunu öğrenebilir miyim?"), "no_budget_question");
+    assert.equal(rule("What is your budget?"), "no_budget_question");
+    assert.equal(rule("Bütçenizi not ettim. Size uygun bilet Community Pass."), "ok");
+  });
 });
+

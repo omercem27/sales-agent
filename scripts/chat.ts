@@ -5,6 +5,7 @@
 //   npm run chat                 WhatsApp, kurucu (ABD)
 //   npm run chat -- email        başka kanal
 //   npm run chat -- whatsapp investor        müşteri tipi: founder | investor | operator | student
+//   npm run chat -- whatsapp bilinmiyor      profili bilinmeyen müşteri: tip ve ülke boş (1.000 kişilik testteki gibi)
 //   npm run chat -- whatsapp --scripted      modelsiz (şablonlarla); yalnızca akışı denemek için
 //   npm run chat -- whatsapp founder --say="selam|kaç para|onaylıyorum"
 //                                            müşterinin cevapları önceden verilir ("|" ile ayrılır, boş = cevap yok);
@@ -39,7 +40,9 @@ const args = process.argv.slice(2);
 const scripted = args.includes("--scripted");
 const plain = args.filter((a) => !a.startsWith("--"));
 const channel = (plain[0] ?? "whatsapp") as MessageChannel;
-const segment = (plain[1] ?? "founder") as Segment;
+// "bilinmiyor": agent müşterinin tipini ve ülkesini bilmeden başlar; ilk mesaj jenerik olmalı.
+const unknownProfile = plain[1] === "bilinmiyor" || plain[1] === "unknown";
+const segment = unknownProfile ? undefined : ((plain[1] ?? "founder") as Segment);
 
 if (!scripted && !process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY) {
   console.error("Model anahtarı bulunamadı. .env dosyasına ekleyin ya da --scripted ile modelsiz deneyin.");
@@ -48,7 +51,7 @@ if (!scripted && !process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY &
 
 // Sohbet yazılıdır: ses kanalı kapalı tutulur, agent seçilen kanaldan yazar.
 const api = new FakeApi(
-  [{ id: "sen", region: "US", country: "US", segment, consent: { voice: false, whatsapp: channel === "whatsapp", email: channel === "email" } }],
+  [{ id: "sen", region: "US", country: unknownProfile ? undefined : "US", segment, consent: { voice: false, whatsapp: channel === "whatsapp", email: channel === "email" } }],
   { tiers: SEED_TIERS, campaigns: SEED_CAMPAIGNS },
 );
 const store = new Store();
@@ -75,7 +78,7 @@ const ask = (question: string) =>
 let shownDecisions = 0;
 let shownMessages = 0;
 
-console.log(`Sohbet başladı · kanal ${channel} · müşteri tipi ${segment}${scripted ? " · MODELSİZ (şablonlar)" : ""}\n`);
+console.log(`Sohbet başladı · kanal ${channel} · müşteri tipi ${segment ?? "bilinmiyor (profil yok)"}${scripted ? " · MODELSİZ (şablonlar)" : ""}\n`);
 
 for (;;) {
   const summary = await runDay(deps);

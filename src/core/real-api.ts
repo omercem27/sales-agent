@@ -37,6 +37,16 @@ export type RealApiOptions = {
    * davranır (örneğin sc_08'de Türkçe ile İngilizceyi karıştırır). Normal çalıştırmada verilmez.
    */
   scenarioId?: string;
+  /**
+   * Kişilik taraması: bu müşteriyle görüşmede havuzdaki hangi yapay müşterinin konuşacağı (persona_0123).
+   * Verilmezse müşterinin kendi kişiliği konuşur.
+   */
+  personaFor?: (leadId: string) => string | undefined;
+  /**
+   * Müşteri kaydındaki her şey (tip, bütçe, aşama, çekince, ad) yok sayılır; yalnızca kimlik ve izinler kalır.
+   * "Müşteri hakkında hiçbir şey bilmiyoruz" durumunu denemek için.
+   */
+  blankLeads?: boolean;
 };
 
 const SEGMENTS: Segment[] = ["founder", "investor", "operator", "student"];
@@ -204,12 +214,16 @@ export class RealApi implements SalesApi {
   private readonly dayMs: number;
   private readonly threads = new Map<string, string>();
   private readonly scenarioId?: string;
+  private readonly personaFor?: (leadId: string) => string | undefined;
+  private readonly blankLeads: boolean;
 
   constructor(client: SandboxClient, options: RealApiOptions) {
     this.client = client;
     this.startedAt = options.startedAt;
     this.dayMs = options.dayMs ?? 60 * 60 * 1000;
     this.scenarioId = options.scenarioId;
+    this.personaFor = options.personaFor;
+    this.blankLeads = options.blankLeads ?? false;
   }
 
   /** Çalışmanın saati sunucudan okunur; okunamazsa kendi saatimiz kullanılır. */
@@ -225,7 +239,8 @@ export class RealApi implements SalesApi {
   }
 
   async listLeads(): Promise<LeadSeed[]> {
-    return (await this.client.leads()).map(toLeadSeed);
+    const seeds = (await this.client.leads()).map(toLeadSeed);
+    return this.blankLeads ? seeds.map((s) => ({ id: s.id, region: "OTHER" as const, consent: s.consent })) : seeds;
   }
 
   async orderedLeadIds(): Promise<string[]> {
@@ -365,9 +380,11 @@ export class RealApi implements SalesApi {
   }
 
   async startCall(input: { leadId: string; idempotencyKey: string }): Promise<CallStart> {
-    const session = { lead_id: input.leadId, ...(this.scenarioId ? { scenario_id: this.scenarioId } : {}) };
-    // Senaryo denemesinde anahtar senaryoyu da içerir: aynı müşteriyle başka bir senaryonun görüşmesiyle karışmaz.
-    const key = idempotencyKey(this.scenarioId ? `${input.idempotencyKey}:${this.scenarioId}` : input.idempotencyKey);
+    const persona = this.personaFor?.(input.leadId);
+    const session = { lead_id: input.leadId, ...(this.scenarioId ? { scenario_id: this.scenarioId } : {}), ...(persona ? { persona_id: persona } : {}) };
+    // Senaryo ya da kişilik denemesinde anahtar onu da içerir: aynı müşteriyle başka bir denemenin görüşmesiyle karışmaz.
+    const suffix = [this.scenarioId, persona].filter(Boolean).join(":");
+    const key = idempotencyKey(suffix ? `${input.idempotencyKey}:${suffix}` : input.idempotencyKey);
     const result = await refusable(() => this.client.startSimulation(session, key));
     return result.ok ? { ok: true, callId: result.value.simulation_id, customerText: result.value.next?.text } : result;
   }

@@ -160,6 +160,8 @@ export class SandboxClient {
   me = () => this.get<Json>("/me");
   currentRun = () => this.get<Json>("/runs/current");
   runState = (runId: string) => this.get<Json>(`/runs/${runId}/state`);
+  /** Geliştirme çalışmasını başlangıç durumuna döndürür: müşteriler, kontenjan, mesajlar, siparişler silinir. */
+  resetRun = (runId: string, key: string) => this.post<Json>(`/runs/${runId}/reset`, {}, key);
   runAudit = (runId: string) => this.all<Json>(`/runs/${runId}/audit`);
 
   // ---- etkinlik bilgisi (salt okunur) --------------------------------------

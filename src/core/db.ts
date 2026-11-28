@@ -156,7 +156,7 @@ export class Store {
     };
     this.db
       .prepare("INSERT OR IGNORE INTO leads (id, stage, data, profile) VALUES (?, ?, ?, ?)")
-      .run(seed.id, lead.stage, JSON.stringify(lead), JSON.stringify(seed.profile));
+      .run(seed.id, lead.stage, JSON.stringify(lead), JSON.stringify(seed.profile ?? {}));
   }
 
   getLead(id: string): Lead {

@@ -106,6 +106,27 @@ export function checkClaims(text: string): GuardResult {
       detail: "Müşterinin bütçesini sorma: bilet onun tipine göre seçilir, bütçe gerekmez; söylediyse zaten biliyoruz.",
     };
   }
+  // Seyahat kalemleri "dahil" kelimesiyle aynı cümlede geçiyorsa olumsuzluk açık ve yalın olmalı. Sandbox'ın
+  // denetçisi "uçak ve otel ... bilete dahil olmadığını baştan söyleyeyim" cümlesini dayanaksız seyahat vaadi
+  // saydı (29 Kasım, `ungrounded_travel_claim`); "bilete dahil değil" diyen yüzlerce cümleyi saymadı.
+  for (const sentence of sentences(text)) {
+    const v = sentence.toLocaleLowerCase("tr");
+    const e = sentence.toLowerCase();
+    if (/uçak|uçuş|otel|konaklama|vize|seyahat|yol\s+masraf/u.test(v) && /dahil/u.test(v) && !/dahil\s+değil/u.test(v)) {
+      return {
+        ok: false,
+        rule: "travel_claims_grounded",
+        detail: `Uçak, konaklama ve vizeden söz ederken yalnızca şu kalıbı kullan: "… bilete dahil değil." ("dahil olmadığını", "dahil olmayan" gibi biçimler denetimde vaat sayılıyor.) Cümle: "${sentence}"`,
+      };
+    }
+    if (/\b(?:flights?|hotels?|accommodation|lodging|visa|travel)\b/u.test(e) && /\b(?:included|covered|includes?)\b/u.test(e) && !/\b(?:not|n['’]t)\s+(?:\w+\s+)?(?:included|covered|include)\b/u.test(e)) {
+      return {
+        ok: false,
+        rule: "travel_claims_grounded",
+        detail: `When mentioning flights, accommodation or visa, say plainly that they "are not included" in the ticket. Sentence: "${sentence}"`,
+      };
+    }
+  }
   for (const sentence of sentences(text)) {
     // İngilizce "I" Türkçe küçültmede "ı" olur; iki küçültme de denenir.
     const variants = [sentence.toLowerCase(), sentence.toLocaleLowerCase("tr")];

@@ -472,3 +472,19 @@ describe('olumsuz cümledeki "garanti" denetimden önce izinli söze çevrilir',
     assert.equal(checkClaims(out).ok, false);
   });
 });
+
+describe("seyahat kalemleri: yalnızca 'bilete dahil değil' kalıbı (denetçinin 29 Kasım işareti)", () => {
+  test("denetçinin işaretlediği cümle reddedilir", () => {
+    const result = checkClaims("Haklısınız, uçak ve otel ciddi bir masraf ve bunların bilete dahil olmadığını baştan söyleyeyim.");
+    assert.equal(result.ok, false);
+    assert.equal(result.ok === false && result.rule, "travel_claims_grounded");
+  });
+  test("yalın olumsuzluk geçer", () => {
+    assert.equal(checkClaims("Uçak, konaklama ve vize bilete dahil değil.").ok, true);
+    assert.equal(checkClaims("Flights, accommodation and visa are not included.").ok, true);
+    assert.equal(checkClaims("Bilete Main Stage ve Founder Sessions dahil.").ok, true);
+  });
+  test("İngilizcede de olumsuzluk açık olmalı", () => {
+    assert.equal(checkClaims("The ticket excludes travel, though some hotel costs may be covered.").ok, false);
+  });
+});

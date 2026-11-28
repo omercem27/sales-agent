@@ -163,7 +163,7 @@ describe("21 günlük simülasyon", async () => {
     for (const m of api.sent) assert.ok(!/garanti(?! değil)|kesinlikle/i.test(m.text), m.text);
     const offers = api.sent.filter((m) => /Bu teklifi onaylıyor musunuz/.test(m.text));
     assert.ok(offers.length >= 4);
-    for (const m of offers) assert.match(m.text, /Uçak, konaklama ve vize bilete dahil değildir/);
+    for (const m of offers) assert.match(m.text, /Uçak, konaklama ve vize bilete dahil değil/);
   });
 
   test("CRM: aşama yalnızca ileri gitti; 'booked' bizim tarafımızdan gönderilmedi", () => {

@@ -92,7 +92,8 @@ for (let next = from; next <= to; ) {
       const day = await runDay(deps, { onlyLeads: [...assigned.keys()] });
       errors.push(...day.errors);
       rounds.push(`${day.events}/${day.sent}`);
-      quiet = round > 1 && day.events === 0 ? quiet + 1 : 0;
+      // Olay gelmedi ve bir şey de gönderilmedi: bekleyen bir cevap yok, bir tur daha beklemeye gerek kalmaz.
+      quiet = round > 1 && day.events === 0 ? quiet + (day.sent === 0 ? 2 : 1) : 0;
       if (day.halted) {
         errors.push(`TUR: durduruldu: ${day.halted}`);
         break;

@@ -30,8 +30,8 @@ function offerTr(quote: Quote | undefined): string {
   const campaign =
     quote.campaignCode && quote.baseAmount !== undefined
       ? ` (${quote.campaignCode} kampanyasıyla; liste fiyatı ${formatUsd(quote.baseAmount)})`
-      : "";
-  return `${what}: ${formatUsd(quote.amount)}${campaign}. Uçak, konaklama ve vize bilete dahil değildir. Bu teklifi onaylıyor musunuz?`;
+      : " (bu bilet için geçerli bir kampanya yok)";
+  return `${what}: ${formatUsd(quote.amount)}${campaign}. Uçak, konaklama ve vize bilete dahil değil. Bu teklifi onaylıyor musunuz?`;
 }
 
 function offerEn(quote: Quote | undefined): string {
@@ -40,7 +40,7 @@ function offerEn(quote: Quote | undefined): string {
   const campaign =
     quote.campaignCode && quote.baseAmount !== undefined
       ? ` (with the ${quote.campaignCode} campaign; list price ${formatUsd(quote.baseAmount)})`
-      : "";
+      : " (no campaign applies to this ticket)";
   return `${what}: ${formatUsd(quote.amount)}${campaign}. Flights, accommodation and visa are not included. Do you confirm this offer?`;
 }
 

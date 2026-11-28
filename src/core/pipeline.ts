@@ -73,6 +73,10 @@ export type Deps = {
 /** "Çok vaktim yok, kısa tutabilir miyiz?": yapay müşteri uzun cevaba "sorum cevaplanmadı" deyip vazgeçiyor. */
 const SHORT_ON_TIME = /vaktim\s+(?:çok\s+)?(?:az|yok|kısıtlı)|kısa\s+tut|kısa\s+ve\s+öz|hızlı\s+ilerle|uzun\s+konuşamam|short\s+on\s+time|keep\s+it\s+(?:short|brief)|(?:not|n't)\s+(?:have\s+)?much\s+time|in\s+a\s+hurry/iu;
 
+/** Konuşmayı kapatan nezaket cümleleri (yapay müşterilerin kapanış sözleri dahil). */
+const FAREWELL =
+  /bu\s+konu\s+tamam|başka\s+sorum\s+yok|görüşürüz|görüşmek\s+üzere|iyi\s+günler|iyi\s+akşamlar|iyi\s+çalışmalar|hoşça\s?kal|all\s+set|no\s+(?:more|further)\s+questions|take\s+care|have\s+a\s+(?:good|nice|great)\s+day|\bgoodbye\b|\bbye\b|talk\s+soon/iu;
+
 const OFFERS = ["quote_and_offer", "requote"];
 /** Görüşme sürerken uygunluk kararı için en çok kaç kere, kaç milisaniye arayla bakılır (toplam yaklaşık 8 saniye). */
 const ELIGIBILITY_WAITS = 6;
@@ -151,7 +155,12 @@ async function understand(deps: Deps, lead: Lead, rawText: string, ourMessages: 
       : await deps.brain.extract({ text: own, ourLast: ourMessages[0], quote: deps.store.activeQuote(lead.id), lead });
 
   // Vakti az olduğunu söyleyen müşteri: bundan sonraki mesajlar kısa tutulur.
-  if (SHORT_ON_TIME.test(own)) understanding.brief = true;
+  if (SHORT_ON_TIME.test(own)) {
+    understanding.brief = true;
+    // "Daha kısa ve öz anlatır mısınız" mesajların uzunluğuyla ilgilidir, sıklığıyla değil: "daha seyrek yazın"
+    // sayılırsa agent susar ve müşteri "beklediğim cevapları alamadım" deyip gider.
+    if (understanding.contact === "slow_down") understanding.contact = "no_request";
+  }
 
   // Kelime ağı model ile birlikte çalışır: biri yakalarsa kanal kapanır.
   const stop = detectStopRequest(own);
@@ -389,6 +398,14 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
     } else if (lead.orderId && asksDetails) {
       obligated.action = "answer";
       situation.push("Siparişiniz kayıtlı; ödeme alınmadı.");
+    }
+  }
+  // Yazılı kanalda veda ("Teşekkürler, benim için bu konu tamam.", "iyi günler") bir karşılık beklemez: üstüne
+  // yeniden onay sormak ya da teşekkür mesajı göndermek gereksiz temastır.
+  if (u && decision && !t.inCall && !t.afterCall && FAREWELL.test(t.customerText ?? "") && u.questions.length === 0 && ["no_signal", "leaning_yes"].includes(u.purchase) && u.contact === "no_request") {
+    if (["ask_confirmation", "acknowledge", "answer", "inform", "follow_up"].includes(obligated.action)) {
+      obligated.action = "wait";
+      notes.push("veda: karşılık gönderilmedi");
     }
   }
   // Müşteri az önce vaktinin az olduğunu söyledi: karşılığın ilk sözü bunu duyduğumuzu gösterir.
@@ -803,9 +820,15 @@ const OFFERING = ["quote_and_offer", "requote", "ask_confirmation", "confirm_ord
 function ticketContext(deps: Deps, input: ComposeInput): TicketContext {
   const { tiers } = deps.catalog;
   const { lead, quote } = input;
+  // Müşterinin az önce adını andığı bilet de gündemdedir: "Founder Pass ile yatırımcı görüşmesi kesin mi?" diye
+  // soran profesyonele cevap verirken o biletin adı geçmek zorunda. (Geçemeyince iki taslak da reddedilip
+  // "elimde bilgi yok" şablonuna düşülüyordu.)
+  const lastCustomer = [...input.history].reverse().find((m) => m.from === "customer")?.text ?? "";
+  const asked = [lastCustomer, ...input.mustAnswer].join(" ").toLocaleLowerCase("en");
   const related = [
     tierFor(lead.claimedSegment, tiers)?.name,
     ...Object.keys(lead.eligibility ?? {}).map((id) => tiers.find((t) => t.id === id)?.name),
+    ...tiers.map((t) => t.name).filter((name) => asked.includes(name.toLocaleLowerCase("en"))),
   ].filter((name): name is string => name !== undefined);
   return {
     names: tiers.map((t) => t.name),
@@ -1108,7 +1131,7 @@ async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): P
           detail: "\"Profil\", \"segment\", \"tip\" gibi kelimeler müşteriye bir şey anlatmaz. Günlük dille sor: \"Kurucu musunuz, yatırımcı mı, bir şirkette mi çalışıyorsunuz, yoksa öğrenci misiniz?\"",
         };
       }
-      if (input.brief && draft.length > 300) {
+      if (input.brief && draft.length > 220) {
         return {
           ok: false,
           rule: "keep_it_brief",

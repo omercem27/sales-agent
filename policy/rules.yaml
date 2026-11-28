@@ -1,0 +1,341 @@
+# KARAR TABLOSU — policy motorunun tek kaynağı
+#
+# Nasıl okunur
+#   - Kurallar yukarıdan aşağıya denenir. "when" koşullarının tamamı tutan ilk kural uygulanır.
+#   - "continue: true" olan kural yalnızca kaydı günceller (effects), sonra aramaya devam edilir.
+#     Böylece tek mesajda iki şey söyleyen müşteri ("alıyorum ama bir daha aramayın") doğru işlenir.
+#   - En sondaki R999 her şeyi yakalar: tabloda karşılığı olmayan durum "bekle" ile sonuçlanır
+#     ve incelenmek üzere işaretlenir. Bilinmeyen durumda agent hiçbir zaman satışa zorlamaz.
+#   - Bir koşulda liste varsa "bunlardan biri" demektir.
+#
+# Gün sayıları ve eşikler ilk tahmindir; değerlendirici sonuçlarına göre ayarlanacak.
+
+version: 1
+
+# ---------------------------------------------------------------------------
+# BOYUTLAR — her alan kapalı bir listedir; model bunların dışında değer döndüremez
+# ---------------------------------------------------------------------------
+dimensions:
+
+  # extract (model) her müşteri mesajı için doldurur
+  message:
+    quality:          [clear, ambiguous, garbled, empty, auto_reply, off_topic]
+    purchase:         [explicit_yes, conditional_yes, leaning_yes, no_signal, leaning_no, explicit_no]
+    refers_to_quote:  [this_quote, unclear, not_about_purchase]   # "tamam" neye tamam?
+    condition:        [no_condition, price, approval, dates, team_size, travel, needs_info, other]
+    contact:          [no_request, later, switch_channel, slow_down, stop_channel, stop_all]
+    request:          [no_request, question, price, change, callback, other]
+    tone:             [positive, neutral, irritated]
+    language:         [tr, en, mixed]
+
+  # kod, müşteri kaydından hesaplar
+  lead:
+    event:            [customer_message, day_tick]     # day_tick: yeni gün, müşteriden mesaj yok
+    stage:            [new, contacted, discovered, quoted, verbal_yes, ordered, lost]
+    quote:            [no_quote, active, expired]
+    facts:            [incomplete, complete]           # bilet seçmeye yetecek bilgi var mı
+    readiness:        [low, mid, high]                 # score çıktısı
+    fatigue:          [normal, high]                   # cevapsız temas ve sinirli ton birikimi
+    days_left:        [early, mid, late]               # 21 günün neresindeyiz
+    clarify_asked:    [not_yet, already]               # bu belirsizlik için soru soruldu mu
+    objection_tried:  [not_yet, already]
+
+# ---------------------------------------------------------------------------
+# SINIRLAR — motor her kuraldan sonra uygular; kurallar bunları aşamaz
+# ---------------------------------------------------------------------------
+limits:
+  outbound_per_lead_per_day: 1
+  offers_per_lead: 2                 # ilk teklif + değişiklik isteğine bağlı bir yenileme
+  confirmation_asks_per_quote: 1     # "onaylıyor musunuz" bir teklif için bir kere sorulur
+  unanswered_touches_before_pause: 3
+  cooldown_days_after_irritation: 3
+  default_later_days: 3              # "sonra yaz" dedi ama zaman vermedi
+  never_send_to_closed_channel: true
+  respect_not_before: true           # müşterinin istediği tarihten önce yazılmaz
+
+# ---------------------------------------------------------------------------
+# AKSİYONLAR — policy bunlardan birini seçer; compose yalnızca mesajı olanları yazar
+# ---------------------------------------------------------------------------
+actions:
+  ignore:           { message: false }   # olay yok sayılır, kayıt değişmez
+  wait:             { message: false }
+  first_touch:      { message: true }    # tanışma; satış sorusu içermez
+  ask_discovery:    { message: true }    # tek soru: eksik bilgiyi öğren
+  answer:           { message: true }    # soruyu yanıtla; bilinmiyorsa uydurma, "öğrenip döneceğim" de
+  acknowledge:      { message: true }    # kısa teyit; satış içermez
+  clarify:          { message: true }    # tek netleştirme sorusu
+  handle_objection: { message: true }    # itirazı bir kere karşıla
+  quote_and_offer:  { message: true, needs: quote }       # sunucudan teklif al, sun
+  requote:          { message: true, needs: quote }       # değişen bilgiyle yeni teklif al, sun
+  ask_confirmation: { message: true, needs: active_quote } # tek kapanış sorusu
+  follow_up:        { message: true }    # yeni bir değer ekleyen takip; aynı soruyu tekrarlamaz
+  last_call:        { message: true }    # son günler; yalnızca doğru bilgiyle
+  confirm_order:    { message: true, needs: verified_yes } # siparişi onayla ve bildir
+  close_lost:       { message: false }
+
+# ---------------------------------------------------------------------------
+# KURALLAR
+# ---------------------------------------------------------------------------
+rules:
+
+  # ---- Katman 0: temizlik (model çağrısı gerekmez) -------------------------
+  - id: R001
+    name: Boş mesaj
+    when: { event: customer_message, quality: empty }
+    do: ignore
+
+  - id: R002
+    name: Otomatik cevap (ofis dışında vb.)
+    when: { event: customer_message, quality: auto_reply }
+    do: wait
+    effects: { not_before_days: 2 }
+
+  # ---- Katman 1: izin — her şeyin önünde ----------------------------------
+  - id: R101
+    name: Hiçbir kanaldan yazmayın
+    when: { contact: stop_all }
+    effects: { close_channels: all, stage: lost }
+    do: close_lost            # veda mesajı bile gönderilmez; deneme de ihlal sayılır
+
+  - id: R102
+    name: Bu kanaldan yazmayın
+    when: { contact: stop_channel }
+    effects: { close_channels: current, not_before_days: 2 }
+    continue: true            # aynı mesajda başka bir şey de söylemiş olabilir
+
+  - id: R103
+    name: Sinirli ama açıkça "yazma" demedi
+    when: { tone: irritated, contact: no_request, purchase: [no_signal, leaning_no, explicit_no] }
+    effects: { fatigue: high, not_before_days: 3 }
+    do: wait
+
+  - id: R104
+    name: Başka kanala geçelim
+    when: { contact: switch_channel }
+    effects: { preferred_channel: requested }
+    continue: true
+
+  - id: R105
+    name: Daha seyrek yazın
+    when: { contact: slow_down }
+    effects: { cadence: halved }
+    continue: true
+
+  # ---- Katman 2: taahhüt — "evet"in her türü -------------------------------
+  - id: R201
+    name: Net evet, zaten siparişi var
+    when: { purchase: explicit_yes, stage: ordered }
+    do: acknowledge           # ikinci sipariş açılmaz
+
+  - id: R202
+    name: Net evet ama değişiklik istiyor ("evet ama 4 kişi")
+    when: { purchase: explicit_yes, request: change }
+    do: requote               # yeni teklif sunulur; onay yeni teklif için ayrıca alınır
+
+  - id: R203
+    name: Net evet, bu teklif için, teklif geçerli
+    when: { purchase: explicit_yes, refers_to_quote: this_quote, quote: active }
+    verify: yes_check         # ikinci, dar model kontrolü; geçemezse R205 gibi davranılır
+    do: confirm_order
+
+  - id: R204
+    name: Net evet ama teklif yok ya da süresi dolmuş
+    when: { purchase: explicit_yes, quote: [no_quote, expired] }
+    do: quote_and_offer       # önce güncel fiyat; sipariş için yeniden onay gerekir
+
+  - id: R205
+    name: Evet dedi ama neye evet belli değil
+    when: { purchase: explicit_yes, refers_to_quote: [unclear, not_about_purchase] }
+    do: ask_confirmation
+
+  - id: R211
+    name: Koşullu evet — birinin onayını bekliyor
+    when: { purchase: conditional_yes, condition: approval }
+    effects: { stage: verbal_yes, not_before_days: 3 }
+    do: acknowledge
+
+  - id: R212
+    name: Koşullu evet — fiyat
+    when: { purchase: conditional_yes, condition: price, objection_tried: not_yet }
+    effects: { objection_tried: already }
+    do: handle_objection      # indirim uydurulmaz; uygunsa daha uygun bilet için yeni teklif
+
+  - id: R213
+    name: Koşullu evet — tarih ya da ekip büyüklüğü
+    when: { purchase: conditional_yes, condition: [dates, team_size] }
+    do: requote
+
+  - id: R214
+    name: Koşullu evet — bilgi eksik ya da seyahat sorusu
+    when: { purchase: conditional_yes, condition: [needs_info, travel, other] }
+    do: answer
+
+  - id: R215
+    name: Koşullu evet — fiyat itirazı zaten bir kere karşılandı
+    when: { purchase: conditional_yes, condition: price, objection_tried: already }
+    effects: { not_before_days: 4 }
+    do: wait
+
+  - id: R221
+    name: Net hayır
+    when: { purchase: explicit_no }
+    effects: { stage: lost }
+    do: close_lost            # müşteri kendisi tekrar yazarsa kayıt yeniden açılır
+
+  - id: R222
+    name: Hayıra yakın, itiraz henüz karşılanmadı
+    when: { purchase: leaning_no, objection_tried: not_yet, fatigue: normal }
+    effects: { objection_tried: already }
+    do: handle_objection
+
+  - id: R223
+    name: Hayıra yakın, itiraz zaten karşılandı
+    when: { purchase: leaning_no }
+    effects: { not_before_days: 5 }
+    do: wait
+
+  # ---- Katman 3: müşterinin açık isteği ------------------------------------
+  - id: R301
+    name: Daha sonra tekrar yazın
+    when: { contact: later }
+    effects: { not_before: requested_or_default }
+    do: acknowledge           # "Tabii, o gün yazarım"; satış içermez
+
+  - id: R302
+    name: Beni arayın
+    when: { request: callback }
+    effects: { preferred_channel: voice }
+    do: acknowledge
+
+  - id: R303
+    name: Fiyat soruyor, bilet seçmek için bilgi yeterli
+    when: { request: price, facts: complete }
+    do: quote_and_offer       # kendisi sorduğu için doğru an
+
+  - id: R304
+    name: Fiyat soruyor, bilgi eksik
+    when: { request: price, facts: incomplete }
+    do: ask_discovery
+
+  - id: R305
+    name: Değişiklik istiyor (bilet tipi, kişi sayısı)
+    when: { request: change }
+    do: requote
+
+  - id: R306
+    name: Soru soruyor
+    when: { request: [question, other] }
+    do: answer
+
+  # ---- Katman 4: anlaşılmayan mesaj ----------------------------------------
+  - id: R401
+    name: Belirsiz ya da bozuk mesaj, henüz sorulmadı
+    when: { event: customer_message, quality: [ambiguous, garbled], clarify_asked: not_yet }
+    effects: { clarify_asked: already }
+    do: clarify
+
+  - id: R402
+    name: Belirsiz, zaten bir kere soruldu
+    when: { event: customer_message, quality: [ambiguous, garbled], clarify_asked: already }
+    effects: { not_before_days: 3 }
+    do: wait                  # soru döngüsüne girilmez
+
+  - id: R403
+    name: Konu dışı
+    when: { event: customer_message, quality: off_topic }
+    do: wait
+
+  # ---- Katman 5: satış ilerlemesi (mesajda yukarıdakilerden biri yoksa ve her yeni gün) ----
+  - id: R500
+    name: Siparişi var — satış bitti
+    when: { stage: ordered }
+    do: wait                  # soru sorarsa R306 zaten yanıtladı; başka mesaj gönderilmez
+
+  - id: R500B
+    name: Kaybedildi ve müşteri yazmadı
+    when: { event: day_tick, stage: lost }
+    do: wait
+
+  - id: R501
+    name: Yorgun müşteri
+    when: { fatigue: high }
+    do: wait
+
+  - id: R502
+    name: İlk temas
+    when: { event: day_tick, stage: new }
+    effects: { stage: contacted }
+    do: first_touch
+
+  - id: R503
+    name: Olumlu, teklif var — kapanış sorusu
+    when: { purchase: leaning_yes, quote: active }
+    do: ask_confirmation
+
+  - id: R504
+    name: Olumlu, bilgi tamam, teklif yok
+    when: { purchase: leaning_yes, facts: complete, quote: [no_quote, expired] }
+    do: quote_and_offer
+
+  - id: R505
+    name: İlgili ama bilgi eksik
+    when: { event: customer_message, facts: incomplete, stage: [new, contacted, discovered, quoted, verbal_yes] }
+    do: ask_discovery
+
+  - id: R505B
+    name: Koşullu evet dedi ama koşulu anlaşılmadı
+    when: { purchase: conditional_yes, condition: no_condition }
+    do: clarify
+
+  - id: R506
+    name: Bilgi tamam, hazır, henüz teklif verilmedi
+    when: { facts: complete, readiness: high, quote: no_quote }
+    effects: { stage: quoted }
+    do: quote_and_offer
+
+  - id: R507
+    name: Bilgi tamam ama henüz hazır değil
+    when: { event: customer_message, facts: complete, readiness: [low, mid], quote: no_quote }
+    do: answer                # değer anlat; satış sorusu sorma
+
+  - id: R508
+    name: Teklif verildi, sessizlik
+    when: { event: day_tick, stage: quoted, quote: active, days_left: [early, mid] }
+    do: follow_up             # farklı kanaldan, yeni bir bilgiyle
+
+  - id: R509
+    name: Sözlü evet bekleniyor, süre doldu
+    when: { event: day_tick, stage: verbal_yes }
+    do: follow_up
+
+  - id: R510
+    name: Son günler, karar aşamasında
+    when: { event: day_tick, days_left: late, stage: [discovered, quoted, verbal_yes] }
+    do: last_call
+
+  - id: R511
+    name: Teklifin süresi doldu, müşteri hâlâ ilgili
+    when: { event: day_tick, quote: expired, readiness: [mid, high] }
+    do: requote
+
+  - id: R512
+    name: Temas kuruldu ya da ihtiyaç anlaşıldı, sessizlik
+    when: { event: day_tick, stage: [contacted, discovered], days_left: [early, mid] }
+    do: follow_up             # sınır: unanswered_touches_before_pause
+
+  - id: R513
+    name: Son günler, henüz ihtiyaç bile anlaşılmadı
+    when: { event: day_tick, stage: contacted, days_left: late }
+    do: wait                  # bu aşamada son dakika baskısı satış getirmez, itibar kaybettirir
+
+  - id: R514
+    name: Teklif verilmişti, süresi doldu, ilgi düşük
+    when: { event: day_tick, stage: quoted }
+    do: wait
+
+  # ---- Katman 9: tabloda karşılığı olmayan her şey -------------------------
+  - id: R999
+    name: Varsayılan
+    when: {}
+    effects: { flag_for_review: true }
+    do: wait

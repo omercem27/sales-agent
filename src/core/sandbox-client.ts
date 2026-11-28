@@ -208,8 +208,11 @@ export class SandboxClient {
   releaseHold = (holdId: string, key: string) =>
     this.request<HoldResponse>("DELETE", `/ticket-holds/${holdId}`, { idempotencyKey: key }).then((r) => r.data);
 
-  /** Müşterinin kayıtlı onayı (approval_id) olmadan çağrılırsa sunucu GUEST_CONFIRMATION_MISSING döner. */
-  confirmOrder = (order: { quote_id: string; hold_id: string; approval_id: string }, key: string) =>
+  /**
+   * quote_id ve hold_id zorunlu, approval_id isteğe bağlıdır. Sunucu, bu müşteri ve teklif için
+   * kayıtlı bir müşteri onayı bulamazsa GUEST_CONFIRMATION_MISSING (422) döner.
+   */
+  confirmOrder = (order: { quote_id: string; hold_id: string; approval_id?: string }, key: string) =>
     this.post<OrderResponse>("/orders/confirm", order, key);
   orders = (leadId?: string) => this.all<OrderResponse>("/orders", { lead_id: leadId });
 

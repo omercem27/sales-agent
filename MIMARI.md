@@ -1,5 +1,7 @@
 # Mimari
 
+> **28 Kasım akşamı güncellemesi:** Organizatörün gerçek sistemi görüldü ve işleme hattı ona göre yeniden yazıldı. Bilet seçimi (gün bazlı değil, müşteri tipine göre), sipariş akışı (teklif → koltuk ayırma → sipariş), sesli görüşme ve CRM için güncel kaynak [SANDBOX.md](SANDBOX.md) dosyasıdır. Aşağıdaki tasarım ilkeleri geçerlidir; bilet, katalog ve API ile ilgili ayrıntılar eskimiş olabilir.
+
 Durum: **üçüncü taslak.** İkinci taslağa, 28 Kasım'daki deneme konuşmasından çıkan on dört düzeltme işlendi. API dokümanı hâlâ elimizde değil; endpoint ayrıntıları gelince `src/core/api` ve bu dosya güncellenecek.
 
 ## Tek cümleyle

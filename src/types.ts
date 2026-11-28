@@ -6,6 +6,9 @@ export type Channel = "voice" | "whatsapp" | "email";
 
 export type Day = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
+/** Müşteri tipi: hangi biletin uygun olduğunu bu belirler (bkz. brain/catalog.ts). */
+export type Segment = "founder" | "investor" | "operator" | "student";
+
 export type Stage =
   | "new"
   | "contacted"
@@ -23,8 +26,13 @@ export type Request = "question" | "price" | "change" | "callback" | "privacy" |
 
 export type Facts = {
   budget?: string;
-  /** Müşterinin gelebileceği günler. Sayı değil, hangi günler: bilet seçimi buna bakar. */
+  /** Müşterinin söylediği bütçe (USD). */
+  budgetUsd?: number;
+  /** Müşterinin kendi söylediği tipi; CRM'deki segmentin önüne geçer. Çıkarımla doldurulmaz. */
+  segment?: Segment;
+  /** Etkinlik iki gün (cumartesi-pazar); bilet seçiminde kullanılmaz, yalnızca bilgi olarak tutulur. */
   availableDays?: Day[];
+  /** Kaç bilet istediği; bilinmiyorsa 1. */
   teamSize?: number;
   /** Müşteri bahsetmedikçe "hayır" sayılır; ayrıca sorulmaz. */
   wantsBooth?: boolean;
@@ -37,7 +45,20 @@ export type Facts = {
 export type Lead = {
   id: string;
   region: "US" | "EU_UK" | "OTHER";
-  segment?: "funded" | "growing" | "early" | "time_limited";
+  name?: string;
+  city?: string;
+  /** Yaşadığı ülke, iki harfli kod ("US", "DE"). Kampanya uygunluğu buna bakar. */
+  country?: string;
+  /** CRM'deki müşteri tipi. */
+  segment?: Segment;
+  /** CRM'deki bütçe (USD). */
+  budgetUsd?: number;
+  /** Onay gerektiren biletler için uygunluk başvurusunun durumu, bilet koduna göre. */
+  eligibility?: Record<string, "requested" | "approved" | "rejected">;
+  /** Sunucudaki CRM aşaması; yalnızca ileri gider. */
+  crmStage?: string;
+  /** Bu müşteriyle kaç sesli görüşme yapıldı. İlk temas, izin varsa görüşmeyle yapılır. */
+  callsMade?: number;
   stage: Stage;
   facts: Facts;
   readiness: "low" | "mid" | "high";
@@ -96,14 +117,24 @@ export type Understanding = {
   evidence: { purchase?: string; contact?: string };
 };
 
-/** Sunucudan gelen teklif. Alanlar API dokümanına göre güncellenecek. */
+/** Sunucudan gelen teklif. Bütün tutarları sunucu hesaplar. */
 export type Quote = {
   id: string;
   leadId: string;
+  /** Bilet kodu (tier_id), ör. "pass_founder". */
   ticketType: string;
+  /** Müşteriye söylenecek ad, ör. "Founder Pass". */
+  tierName?: string;
+  quantity?: number;
+  /** Ödenecek tutar (final_price_usd). */
   amount: number;
+  /** Kampanyasız liste tutarı (base_price_usd). */
+  baseAmount?: number;
+  campaignCode?: string;
+  discount?: number;
   currency: string;
   status: "active" | "expired";
+  expiresAt?: string;
 };
 
 /** brain/policy + brain/choose çıktısı. */

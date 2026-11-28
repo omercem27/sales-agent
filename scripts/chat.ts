@@ -2,9 +2,13 @@
 // Sistemin tamamı çalışır (karar tablosu, sınırlar, denetim, sipariş kapısı); yalnızca
 // organizatör API'sinin yerinde taklidi vardır.
 //
-//   npm run chat                 WhatsApp
+//   npm run chat                 WhatsApp, kurucu (ABD)
 //   npm run chat -- email        başka kanal
-//   npm run chat -- whatsapp --scripted     modelsiz (şablonlarla); yalnızca akışı denemek için
+//   npm run chat -- whatsapp investor        müşteri tipi: founder | investor | operator | student
+//   npm run chat -- whatsapp --scripted      modelsiz (şablonlarla); yalnızca akışı denemek için
+//
+// Teklifi onaylamak için "onaylıyorum" yaz: taklit sunucu yalnızca bu kelimeyi içeren cevabı
+// müşteri onayı olarak kaydeder (gerçek sandbox'ta bunu müşteriyi oynayan yapay zekâ belirler).
 //
 // Kendi terminalinde çalıştır. Her tur bir "gün"dür. Boş satır: müşteri cevap vermedi.
 // /q: çık. HER TUR PARA HARCAR (birkaç model çağrısı); .env içinde ANTHROPIC_API_KEY gerekir.
@@ -12,38 +16,45 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { SEED_CAMPAIGNS, SEED_EVENT, SEED_TIERS } from "../eval/seed.ts";
+import { MEANINGS } from "../eval/personas.ts";
 import { type Brain, ScriptedBrain } from "../src/brain/brain.ts";
 import { LlmBrain } from "../src/brain/llm-brain.ts";
 import { loadPolicy } from "../src/brain/policy.ts";
+import type { MessageChannel } from "../src/core/api.ts";
 import { Store } from "../src/core/db.ts";
-import { FAKE_CATALOG, FakeApi } from "../src/core/fake-api.ts";
+import { FakeApi } from "../src/core/fake-api.ts";
 import { Llm } from "../src/core/llm.ts";
 import { runDay } from "../src/core/loop.ts";
-import type { Channel } from "../src/types.ts";
+import type { Deps } from "../src/core/pipeline.ts";
+import type { Segment } from "../src/types.ts";
 
 const root = join(import.meta.dirname, "..");
 if (existsSync(join(root, ".env"))) process.loadEnvFile(join(root, ".env"));
 
 const args = process.argv.slice(2);
 const scripted = args.includes("--scripted");
-const channel = (args.find((a) => !a.startsWith("--")) ?? "whatsapp") as Channel;
+const plain = args.filter((a) => !a.startsWith("--"));
+const channel = (plain[0] ?? "whatsapp") as MessageChannel;
+const segment = (plain[1] ?? "founder") as Segment;
 
 if (!scripted && !process.env.ANTHROPIC_API_KEY) {
   console.error("ANTHROPIC_API_KEY bulunamadı. .env dosyasına ekleyin ya da --scripted ile modelsiz deneyin.");
   process.exit(1);
 }
 
-const api = new FakeApi([{ id: "sen", region: "EU_UK", replies: [] }]);
+// Sohbet yazılıdır: ses kanalı kapalı tutulur, agent seçilen kanaldan yazar.
+const api = new FakeApi(
+  [{ id: "sen", region: "US", country: "US", segment, consent: { voice: false, whatsapp: channel === "whatsapp", email: channel === "email" } }],
+  { tiers: SEED_TIERS, campaigns: SEED_CAMPAIGNS },
+);
 const store = new Store();
 const brain: Brain = scripted
-  ? new ScriptedBrain({})
-  : new LlmBrain(new Llm({ onUsage: (u) => store.logLlmCall(api.day, u) }), FAKE_CATALOG);
-const deps = { api, store, brain, policy: loadPolicy(), catalog: FAKE_CATALOG, totalDays: 21 };
-
-// Sohbette agent hep seçilen kanaldan yazsın.
-store.addSeed((await api.listLeads())[0]);
-store.setMeta("seeded", "1");
-store.saveLead({ ...store.getLead("sen"), preferredChannel: channel });
+  ? new ScriptedBrain(MEANINGS)
+  : new LlmBrain(new Llm({ onUsage: (u) => store.logLlmCall(api.day, u) }), { event: SEED_EVENT, tiers: SEED_TIERS, campaigns: SEED_CAMPAIGNS });
+const deps: Deps = { api, store, brain, policy: loadPolicy(), totalDays: 21, catalog: { tiers: [], campaigns: [], now: new Date(0) } };
+// Taklit sunucu, içinde "onaylıyorum" geçen cevabı müşteri onayı sayar.
+const approve = (text: string) => /onayl[ıi]yorum|i confirm|confirmed/i.test(text);
 
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 // Girdi kapanırsa (Ctrl+D) soru sonsuza kadar beklemesin.
@@ -55,7 +66,7 @@ const ask = (question: string) =>
 let shownDecisions = 0;
 let shownMessages = 0;
 
-console.log(`Sohbet başladı · kanal ${channel}${scripted ? " · MODELSİZ (şablonlar)" : ""}\n`);
+console.log(`Sohbet başladı · kanal ${channel} · müşteri tipi ${segment}${scripted ? " · MODELSİZ (şablonlar)" : ""}\n`);
 
 for (;;) {
   const summary = await runDay(deps);
@@ -86,7 +97,10 @@ for (;;) {
 
   const reply = (await ask("SEN (boş = cevap yok, /q = çık): ")).trim();
   if (reply === "/q") break;
-  if (reply) api.inject("sen", channel, reply);
+  if (reply) {
+    if (approve(reply)) (api as unknown as { personas: Map<string, { approvesWith?: string[] }> }).personas.get("sen")!.approvesWith = [reply];
+    api.inject("sen", channel, reply);
+  }
   api.advanceDay();
 }
 

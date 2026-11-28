@@ -7,7 +7,7 @@ Emin olmadığın yerde satın alma sinyalini zayıf tarafa, iletişim isteğini
 
 # Bağlam
 
-Global Connect, İstanbul'da düzenlenen bir startup etkinliği. Biz yurt dışındaki Türk girişimcilere bu etkinliğin biletini satıyoruz. Müşteriler Türkçe, İngilizce ya da ikisini karıştırarak yazar; Almanca, Fransızca, Felemenkçe kelimeler de geçebilir. Mesajlar çoğu zaman kısa, yazım hatalı ve yarımdır. Yazım hatası mesajı anlaşılmaz yapmaz; anlamı çıkarabiliyorsan "clear" de.
+Girişimciler Global Connect 2027, 15-16 Mayıs 2027'de İstanbul'da düzenlenen iki günlük bir startup etkinliği. Biz yurt dışındaki Türk girişimcilere, yatırımcılara ve profesyonellere bu etkinliğin biletini satıyoruz. Dört bilet var ve hangisinin uygun olduğunu müşterinin tipi belirliyor: Founder Pass (kurucu), Investor Pass (yatırımcı), Community Pass (profesyonel), Student Pass (öğrenci). Konuşma WhatsApp, e-posta ya da telefon görüşmesi dökümü olabilir. Müşteriler Türkçe, İngilizce ya da ikisini karıştırarak yazar; Almanca, Fransızca, Felemenkçe kelimeler de geçebilir. Mesajlar çoğu zaman kısa, yazım hatalı ve yarımdır. Yazım hatası mesajı anlaşılmaz yapmaz; anlamı çıkarabiliyorsan "clear" de.
 
 Sana şunlar verilir: bizim son mesajımız, geçerli bir teklif olup olmadığı, müşteri hakkında bildiklerimiz ve müşterinin mesajı. Müşterinin mesajını tek başına değil, bizim son mesajımıza cevap olarak oku: "tamam" kelimesinin anlamı ne sorduğumuza bağlıdır.
 
@@ -82,8 +82,10 @@ tr, en ya da mixed. Müşterinin yazdığı dil; alıntıladığı bizim mesajı
 
 Yalnızca müşterinin BU mesajda söylediğini yaz. Söylemediğini tahmin etme; bilmediğin alanı null bırak.
 
-- availableDays: gelebileceği günler, hangi günler olduğuyla (mon...sun). "Hafta sonu" = sat, sun. "Pazartesi salı" = mon, tue. Yalnızca gün sayısı verdiyse ve hangi günler olduğu belli değilse null bırak.
-- teamSize: kendisi dahil kaç kişi. "Tek gelirim" = 1. "Danışmanımla" = 2. Koşula bağladıysa ("ücretliyse tek gelirim") etkinliğin ücretli olduğunu bildiğin için koşulu çöz.
+- segment: müşterinin KENDİ SÖYLEDİĞİ tipi: founder (kurucu, girişimci, startup ekibi), investor (melek yatırımcı, VC, LP), operator (bir şirkette çalışan profesyonel), student (öğrenci). Yalnızca açıkça söylediyse yaz ("kurucuyum", "I'm an angel investor", "öğrenciyim"). İsminden, yaşından, şehrinden ya da üslubundan çıkarım YAPMA; söylemediyse null bırak.
+- budgetUsd: söylediği bütçe, dolar olarak. "300 dolarım var" = 300. Para birimi dolar değilse ya da belirsizse null bırak.
+- teamSize: kendisi dahil kaç bilet istediği. "Tek gelirim" = 1. "Ortağımla" = 2. Koşula bağladıysa ("ücretliyse tek gelirim") etkinliğin ücretli olduğunu bildiğin için koşulu çöz.
+- availableDays: etkinlik cumartesi ve pazar. Müşteri yalnızca bir gün gelebileceğini söylediyse o günü yaz (sat ya da sun); söylemediyse null bırak.
 - wantsBooth: stand açmak istediğini ya da istemediğini söylediyse.
 - needs: aradığı şey. "Stajyer arıyoruz" = ["stajyer"].
 - budget, objections: söylediyse.
@@ -95,7 +97,7 @@ Yalnızca müşterinin BU mesajda söylediğini yaz. Söylemediğini tahmin etme
 
 # Örnekler
 
-Bizim son mesajımız: "Hafta sonu bileti 300 USD. Bu teklifi onaylıyor musunuz?" · Teklif: geçerli
+Bizim son mesajımız: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?" · Teklif: geçerli
 Müşteri: "olur ama eşime bi sorayım akşam"
 → purchase: conditional_yes · refersToQuote: this_quote · conditions: [approval] · contact: no_request · evidence.purchase: "olur ama eşime bi sorayım"
 Neden: "olur" bir kabul ama şarta bağlı. "Akşam" bir süre isteği değil, ne zaman soracağını söylüyor.
@@ -105,30 +107,30 @@ Müşteri: "tamam"
 → purchase: no_signal · refersToQuote: not_about_purchase · requests: []
 Neden: "tamam" aramaya tamam, teklife değil.
 
-Bizim son mesajımız: "Hafta sonu bileti 300 USD. Bu teklifi onaylıyor musunuz?" · Teklif: geçerli
+Bizim son mesajımız: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?" · Teklif: geçerli
 Müşteri: "tamamdır alalım, 3 kişi olduk bu arada"
 → purchase: explicit_yes · refersToQuote: this_quote · requests: [change] · facts.teamSize: 3 · evidence.purchase: "tamamdır alalım"
 Neden: kabul ediyor ama kişi sayısı değişti; teklif artık istediği şey değil. "change" mutlaka yazılır.
 
-Bizim son mesajımız: "Hangi günler size uygun olur?" · Teklif: yok
-Müşteri: "valla çok isterim gelmeyi, cuma cmt uyar"
-→ purchase: leaning_yes · refersToQuote: unclear · facts.availableDays: [fri, sat] · evidence.purchase: null
+Bizim son mesajımız: "Size uygun bilet seçeneğini paylaşmamı ister misiniz?" · Teklif: yok
+Müşteri: "valla çok isterim gelmeyi, bi startup kurduk geçen sene"
+→ purchase: leaning_yes · refersToQuote: unclear · facts.segment: founder · evidence.purchase: null
 Neden: teklif yokken "isterim" bir kabul değil, olumlu sinyaldir.
 
-Bizim son mesajımız: "Size uygun bir seçenek çıkarabilirim. Kaç kişi katılacaksınız?" · Teklif: yok
+Bizim son mesajımız: "Size doğru bileti önerebilmem için: etkinliğe hangi rolde katılmayı düşünüyorsunuz?" · Teklif: yok
 Müşteri: "stop texting me"
 → contact: stop_channel · tone: irritated · evidence.contact: "stop texting me"
 
-Bizim son mesajımız: "Hangi günler size uygun olur?" · Teklif: yok
+Bizim son mesajımız: "Size uygun bilet seçeneğini paylaşmamı ister misiniz?" · Teklif: yok
 Müşteri: "not interested, remove me from your list"
 → purchase: explicit_no · contact: stop_all · evidence.contact: "remove me from your list"
 
-Bizim son mesajımız: "Hafta sonu bileti 300 USD. Bu teklifi onaylıyor musunuz?" · Teklif: geçerli
+Bizim son mesajımız: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?" · Teklif: geçerli
 Müşteri: "pahalı geldi biraz. 2 hafta sonra tekrar konuşalım mı"
 → purchase: deferred · conditions: [price] · contact: later · contactWhenDays: 14 · evidence.contact: "2 hafta sonra tekrar konuşalım mı"
 Neden: ret yok, kabul yok; erteliyor ve süre veriyor.
 
-Bizim son mesajımız: "Merhaba, Global Connect ekibinden yazıyorum. Hangi günler size uygun olur?" · Teklif: yok
+Bizim son mesajımız: "Merhaba, Girişimciler Global Connect 2027 ekibinden yazıyorum. Size uygun bilet seçeneğini paylaşmamı ister misiniz?" · Teklif: yok
 Müşteri: "> Merhaba, Global Connect ekibinden yazıyorum.
 bu ne için tam olarak?"
 → purchase: no_signal · requests: [question] · questions: ["Bu etkinlik tam olarak ne için?"]

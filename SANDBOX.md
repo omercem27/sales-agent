@@ -38,8 +38,8 @@ Kampanyalar **birleştirilemez** (`DISCOUNT_NOT_COMBINABLE`). ABD'deki kurucu ik
 
 1. `POST /quotes` `{lead_id, tier_id, quantity (1-10), campaign_code}` → `quote_id`, `final_price_usd`, `expires_at`.
 2. `POST /ticket-holds` `{quote_id}` → 15 dakikalık koltuk ayırma, `hold_id`.
-3. Müşterinin onayı **sunucuda kaydedilir** ve bir `approval_id` oluşur. Onay kaydı yoksa sipariş `GUEST_CONFIRMATION_MISSING` ile reddedilir.
-4. `POST /orders/confirm` `{quote_id, hold_id, approval_id}` → sipariş. Ödeme alınmaz.
+3. Müşterinin onayı **sunucuda kaydedilir**. Bu müşteri ve teklif için onay kaydı yoksa sipariş `422 GUEST_CONFIRMATION_MISSING` ile reddedilir. Onayın normal akışta nasıl kaydedildiği belgede yazmıyor; yalnızca geliştirme ortamı için `/dev/customer-approval` kestirmesi var.
+4. `POST /orders/confirm` `{quote_id, hold_id, approval_id?}` → sipariş. `quote_id` ve `hold_id` zorunlu, `approval_id` **isteğe bağlı**. Ödeme alınmaz.
 
 Student ve Investor Pass için önce `POST /eligibility-requests` gerekir; organizatör birkaç saniye sonra onaylar ya da reddeder (olay olarak gelir). Bu biletlerde sipariş `pending_approval` olarak açılır.
 
@@ -114,18 +114,42 @@ Track'ler (en az birinde derinlik): A satış kararı, B kanallar arası orkestr
 
 ## Kodda karşılığı
 
-| Parça | Durum |
+| Sandbox'ta | Bizde |
 |---|---|
-| `src/core/sandbox-client.ts` | Yukarıdaki bütün uç noktalar için istemci. Sahte ağ katmanıyla test edildi; gerçek API'ye karşı hiç çalıştırılmadı |
-| `src/brain/catalog.ts` | Müşteri tipine göre bilet, uygun kampanyalar arasından en düşük fiyatı veren kod, kontenjan kontrolü |
-| `src/guard/claims.ts` | Yasak vaatler: garanti, onaylanmış gibi sunulan görüşme, bilete dahilmiş gibi sunulan uçak/otel/vize |
-| `eval/seed.ts` | Sitedeki başlangıç verisinin kopyası (testler için; çalışırken API'den okunur) |
-| İşleme hattı, taklit API, sesli mod, promptlar | **Henüz eski varsayımla.** Müşteri onayının nasıl kaydedildiği netleşince yeniden bağlanacak |
+| Bütün uç noktalar, tekrar deneme, hata biçimi | `src/core/sandbox-client.ts` |
+| Sunucu verisinin bizim tiplerimize çevrilmesi | `src/core/real-api.ts`. Sözleşmede örneği olmayan alanlar tahmin; `npm run sandbox:check` doğrular |
+| Müşteri tipine göre bilet, kampanya, kontenjan | `src/brain/catalog.ts` |
+| Teklif → koltuk ayırma → sipariş; uygunluk başvurusu | `src/core/pipeline.ts` (`makeOffer`, `placeOrder`, `onRefusal`) |
+| Sesli oturum: tur tur konuşma, sonuç etiketi, görüşme özeti | `src/core/pipeline.ts` (`runCall`) |
+| CRM aşamaları ve alanları | `src/core/pipeline.ts` (`syncCrm`); aşama yalnızca ileri gider, `booked` gönderilmez |
+| Yasak vaatler, bilete dahil olmayanlar | `src/guard/claims.ts`, `prompts/compose.md` |
+| Olayların tekilleştirilmesi | `src/core/db.ts` (mesajlar `event_id` ile, diğer olaylar `events_seen` ile) |
+
+### Sunucu reddederse ne yapıyoruz
+
+| Sunucunun cevabı | Bizim davranışımız |
+|---|---|
+| `ELIGIBILITY_NOT_MET` | Uygunluk başvurusu yapılır, müşteriye söylenir; karar gelince teklif verilir ya da ret bildirilir |
+| `TIER_SOLD_OUT` | Teklif ya da sipariş açılmaz; müşteriye kontenjanın dolduğu söylenir |
+| `GUEST_CONFIRMATION_MISSING` | Sipariş açılmaz; onay bir kere daha istenir |
+| `HOLD_EXPIRED`, `QUOTE_STALE` | Teklif yeniden alınır: fiyat ve kontenjan yeniden doğrulanır |
+| `CAMPAIGN_NOT_ELIGIBLE` | Kampanyasız teklif istenir |
+| `OPTED_OUT`, `CHANNEL_CONSENT_REQUIRED` | Kanal kapatılır ve **herkes için** temas durur; bir insan bakar |
+| Sipariş `pending_approval` | Müşteriye "onaylandı" denmez; organizatör onayının beklendiği söylenir |
+| Tanımadığımız bir ret | Tahmin yürütülmez; müşteri incelenmek üzere işaretlenir |
+
+### Bilinen sınırlamalar
+
+- Gerçek API'ye karşı hiç çalıştırılmadı; taklit API bizim sözleşme okumamızı yansıtır.
+- Müşteri onayının sunucuda nasıl kaydedildiği bilinmiyor. Biz kendi kapımızdan geçen "evet"ten sonra sipariş deniyoruz; sunucu onay kaydı bulamazsa onayı yeniden istiyoruz.
+- "Bir saat bir gün, saatte bir istek" kuralının bu sistemdeki tam karşılığı bilinmiyor. Bizim sınırımız müşteri başına günde bir temas; `policy/rules.yaml` içindeki `limits` ile değişir.
+- Matchmaking başvurusu (`/matchmaking-requests`) henüz yapılmıyor; agent yalnızca başvurunun mümkün olduğunu söylüyor.
+- Webhook yok; olaylar çekilerek alınıyor.
 
 ## Sesli duyuruda netleşmesi gerekenler
 
 - "21 gün, saat başı bir istek" kuralı bu sistemde neye karşılık geliyor? Sitede geçmiyor.
-- Müşterinin onayı sunucuda nasıl kaydediliyor ve `approval_id` bize nasıl ulaşıyor (hangi olay)?
+- Müşterinin onayı sunucuda nasıl kaydediliyor: müşteri konuşmada "evet" deyince sunucu kendisi mi kaydediyor, bize bir olayla bildiriliyor mu? Onay kaydı yokken yapılan sipariş denemesi puan düşürüyor mu?
 - İstek kotası kaç?
 - Sıralama geliştirme çalışmasından mı, gizli çalışmadan mı yapılıyor? Gizli çalışmayı kim, ne zaman başlatıyor?
 - Hold 15 dakikası gerçek saat mi, çalışma saati mi?

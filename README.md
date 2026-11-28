@@ -21,7 +21,9 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 | `npm run policy:check` | Karar tablosunun katman katman özeti |
 | `npm run decide -- '{"purchase":"deferred"}'` | Tek bir durumu elle dene: hangi kural çalışıyor |
 | `npm run trial -- reset` | Müşteri rolüyle çok adımlı deneme konuşması; komutlar `scripts/trial.ts` başında |
-| `npm run simulate` | 21 günlük simülasyon, taklit API ve yazılı müşterilerle; `-- 143` ile 1001 müşteri |
+| `npm start` | Agent'ı **gerçek sandbox'a** karşı çalıştırır; `-- --once` tek tur |
+| `npm run sandbox:check` | Gerçek sandbox'tan yalnızca okur; veri eşlemesini doğrular |
+| `npm run simulate` | 21 günlük simülasyon, taklit API ve yazılı müşterilerle; `-- 91` ile 1001 müşteri |
 | `npm run eval:extract` | Anlama adımını gerçek modelle ölçer (14 örnek). **Para harcar**, model anahtarı gerekir |
 | `npm run chat` | Agent ile sohbet: sen müşterisin, agent gerçek modelle cevap verir. **Para harcar** |
 
@@ -32,14 +34,21 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 | Parça | Durum |
 |---|---|
 | Karar tablosu, denetim, sipariş kapısı | Hazır, test edildi |
-| Veritabanı, gönderim kuyruğu, saatlik döngü | Hazır; taklit API'ye karşı 21 gün uçtan uca test edildi |
-| Organizatör API istemcisi | **Yazıldı, hiç gerçek istek atılmadı.** `src/core/sandbox-client.ts`; sözleşmeye göre, sahte ağ katmanıyla test edildi |
-| Gerçek bilet ve kampanya seçimi | Hazır: `src/brain/catalog.ts` (müşteri tipine göre dört bilet, iki kampanya) |
-| İşleme hattının gerçek akışa bağlanması | **Yok.** Hat hâlâ eski varsayımla (gün bazlı bilet, hold'suz sipariş) çalışıyor; bkz. [SANDBOX.md](SANDBOX.md) |
-| Anlama, mesaj yazma, onay kontrolü (model) | **Yazıldı, hiç çalıştırılmadı.** Model anahtarı gelince `npm run eval:extract` ile ölçülecek |
-| Sesli görüşme, kademeli yayın, değerlendirici, dashboard | Yok |
+| Gerçek akış: bilet seçimi → teklif → koltuk ayırma → sipariş, uygunluk başvurusu, CRM | Hazır; sandbox'ın kurallarını uygulayan taklit API'ye karşı uçtan uca test edildi |
+| Üç kanal: sesli görüşme (tur tur), WhatsApp, e-posta | Hazır; aynı müşteri kaydı üzerinden |
+| Gerçek sandbox bağlantısı (`sandbox-client`, `real-api`) | **Yazıldı, hiç gerçek istek atılmadı.** İlk iş: `npm run sandbox:check` |
+| Anlama, mesaj yazma, onay kontrolü (model) | **Yazıldı, hiç çalıştırılmadı.** Model anahtarı gelince `npm run eval:extract` |
+| Kademeli yayın, değerlendirici, dashboard, sunum | Yok |
 
 Agent'ı durdurmak için proje klasöründe `STOP` adlı boş bir dosya oluştur; silince kaldığı yerden devam eder.
+
+## Gerçek sandbox'a ilk bağlanış
+
+1. `.env.example` dosyasını `.env` adıyla kopyala; `HACKATHON_API_KEY` ve `ANTHROPIC_API_KEY` satırlarını doldur.
+2. `npm run sandbox:check` — yalnızca okur (5 istek). Sunucunun cevaplarını doğru okuyup okumadığımızı gösterir.
+3. `npm run eval:extract` — modelin müşteri mesajlarını doğru anlayıp anlamadığını ölçer.
+4. `npm start -- --once` — tek tur. **Gerçek temas kurar**: mesaj gönderir, görüşme başlatır.
+5. Sitedeki Agent Testing Lab'de sonucu skorla. Sorun yoksa `npm start` ile sürekli çalıştır.
 
 ## Nerede ne var
 
@@ -53,15 +62,14 @@ Agent'ı durdurmak için proje klasöründe `STOP` adlı boş bir dosya oluştur
 | `policy/playbook.yaml` | Satış rehberi (iskelet) |
 | `src/brain/policy.ts` | Karar tablosunu çalıştıran motor |
 | `src/brain/state.ts` | Müşteri kaydını tabloya bağlar, kuralların etkilerini uygular |
-| `src/brain/ticket.ts` | Bilet seçimi |
-| `src/brain/conversation.test.ts` | Gerçek bir deneme konuşmasının çok adımlı testi |
 | `eval/extract-cases.yaml` | Anlama test seti: gerçek müşteri mesajları ve beklenen sonuçlar |
 | `src/guard/` | Gönderim öncesi denetim ve sipariş kapısı |
 | `src/core/sandbox-client.ts` | Gerçek sandbox API'si için HTTP istemcisi: adresler, tekrar deneme, hata biçimi |
 | `src/brain/catalog.ts`, `eval/seed.ts` | Bilet ve kampanya seçimi; sitedeki başlangıç verisinin kopyası |
-| `src/core/api.ts` | (Eski varsayım) işleme hattının kullandığı arayüz; gerçek akışa göre yeniden yazılacak |
+| `src/core/api.ts` | İşleme hattının kullandığı arayüz: teklif, koltuk ayırma, sipariş, uygunluk, mesaj, görüşme |
+| `src/core/real-api.ts` | Gerçek sandbox'ı bu arayüze bağlar; sunucu verisini bizim tiplerimize çevirir |
 | `src/core/db.ts` | Veritabanı: müşteriler, konuşmalar, kuyruk, teklifler, siparişler, karar günlüğü |
-| `src/core/pipeline.ts` | Tek bir olayı baştan sona işler; mesajı kuyruğa yazar |
+| `src/core/pipeline.ts` | Tek bir olayı baştan sona işler: karar, ticaret, yazma, denetim; sesli görüşme ve CRM |
 | `src/core/loop.ts` | Bir günü çalıştırır: olaylar, gönderim, yeni gün kararları, CRM |
 | `src/core/fake-api.ts`, `eval/personas.ts` | Taklit API ve yazılı müşteri senaryoları |
 | `src/brain/brain.ts`, `templates.ts` | Model arayüzü, model yokken kullanılan sahte beyin, güvenli şablonlar |

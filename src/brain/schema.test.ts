@@ -8,7 +8,7 @@ import { describe, test } from "node:test";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { parse } from "yaml";
 import { type ExtractCase, scoreCase } from "../../eval/score.ts";
-import { FAKE_CATALOG } from "../core/fake-api.ts";
+import { SEED_CAMPAIGNS, SEED_EVENT, SEED_TIERS } from "../../eval/seed.ts";
 import type { Llm } from "../core/llm.ts";
 import type { Lead, Quote } from "../types.ts";
 import { NEUTRAL_UNDERSTANDING } from "./brain.ts";
@@ -33,12 +33,24 @@ const raw = (partial: Partial<RawUnderstanding> = {}): RawUnderstanding => ({
   declinedInfo: false,
   tone: "neutral",
   language: "tr",
-  facts: { availableDays: null, teamSize: null, wantsBooth: null, needs: [], budget: null, objections: [] },
+  facts: { segment: null, budgetUsd: null, availableDays: null, teamSize: null, wantsBooth: null, needs: [], budget: null, objections: [] },
   evidence: { purchase: null, contact: null },
   ...partial,
 });
 
-const quote: Quote = { id: "q1", leadId: "l1", ticketType: "week", amount: 500, currency: "USD", status: "active" };
+const quote: Quote = {
+  id: "q1",
+  leadId: "l1",
+  ticketType: "pass_founder",
+  tierName: "Founder Pass",
+  quantity: 1,
+  amount: 231.2,
+  baseAmount: 289,
+  campaignCode: "EARLY20",
+  currency: "USD",
+  status: "active",
+};
+const knowledge = { event: SEED_EVENT, tiers: SEED_TIERS, campaigns: SEED_CAMPAIGNS };
 
 const lead: Lead = {
   id: "l1",
@@ -119,7 +131,7 @@ describe("modelden geleni temizleme", () => {
   test("anlamsız sayılar atılır", () => {
     const facts = (teamSize: number | null) =>
       sanitize(raw({ facts: { ...raw().facts, teamSize } }), "x", undefined).facts.teamSize;
-    assert.deepEqual([facts(2), facts(0), facts(2.5), facts(500), facts(null)], [2, undefined, undefined, undefined, undefined]);
+    assert.deepEqual([facts(2), facts(0), facts(2.5), facts(11), facts(null)], [2, undefined, undefined, undefined, undefined]);
 
     const when = (contactWhenDays: number | null, contact: RawUnderstanding["contact"] = "later") =>
       sanitize(raw({ contact, contactWhenDays }), "x", undefined).contactWhenDays;
@@ -136,6 +148,14 @@ describe("modelden geleni temizleme", () => {
     assert.deepEqual(u.questions, ["Ücretli mi?"]);
     assert.deepEqual(u.facts, { availableDays: ["sat", "sun"], needs: ["stajyer"] });
   });
+
+  test("müşterinin söylediği tip ve bütçe kayda girer; anlamsız bütçe atılır", () => {
+    const facts = (segment: RawUnderstanding["facts"]["segment"], budgetUsd: number | null) =>
+      sanitize(raw({ facts: { ...raw().facts, segment, budgetUsd } }), "x", undefined).facts;
+    assert.deepEqual(facts("investor", 650), { segment: "investor", budgetUsd: 650 });
+    assert.deepEqual(facts(null, 0), {});
+    assert.deepEqual(facts(null, -5), {});
+  });
 });
 
 describe("gerçek beyin: model cevap vermezse güvenli yol", () => {
@@ -148,7 +168,7 @@ describe("gerçek beyin: model cevap vermezse güvenli yol", () => {
           return answer;
         },
       } as unknown as Llm,
-      FAKE_CATALOG,
+      knowledge,
     );
   const silent = brainWith(null);
 
@@ -158,8 +178,8 @@ describe("gerçek beyin: model cevap vermezse güvenli yol", () => {
   });
 
   test("yazma: reddedilirse güvenli şablon kullanılır", async () => {
-    const text = await silent.compose({ action: "ask_discovery", channel: "whatsapp", language: "tr", lead, mustAnswer: [], history: [] });
-    assert.match(text, /hangi günler/);
+    const text = await silent.compose({ action: "ask_discovery", channel: "whatsapp", language: "tr", lead, situation: [], mustAnswer: [], history: [] });
+    assert.match(text, /kurucu, yatırımcı, profesyonel ya da öğrenci/);
   });
 
   test("onay: reddedilirse onaylanmadı sayılır", async () => {
@@ -172,19 +192,29 @@ describe("gerçek beyin: model cevap vermezse güvenli yol", () => {
     await silent.extract({ text: "ayır", ourLast: "Onaylıyor musunuz?", lead, quote });
     assert.match(calls[0].user, /<musterinin_mesaji>\nayır/);
     assert.match(calls[0].user, /Onaylıyor musunuz\?/);
-    assert.match(calls[0].user, /geçerli: week bileti, 500 USD/);
+    assert.match(calls[0].user, /geçerli: 1 adet Founder Pass, \$231\.20; EARLY20 kampanyasıyla \(liste fiyatı \$289\)/);
 
     await silent.compose({
       action: "answer",
       channel: "email",
       language: "tr",
       lead,
+      orderState: "pending_approval",
+      situation: ["Investor Pass organizatör onayı gerektiriyor."],
       mustAnswer: ["Ücretli mi?"],
       history: [{ from: "customer", text: "ücretli mi" }],
       rejected: { text: "900 dolar", rule: "price_only_from_quote", detail: "tutar yok" },
     });
     const user = calls[1].user;
-    for (const expected of ["<aksiyon>\nanswer", "- Ücretli mi?", "Müşteri: ücretli mi", "price_only_from_quote", "Etkinlik ücretlidir"]) {
+    for (const expected of [
+      "<aksiyon>\nanswer",
+      "- Ücretli mi?",
+      "Müşteri: ücretli mi",
+      "price_only_from_quote",
+      "- Investor Pass organizatör onayı gerektiriyor.",
+      "onay bekliyor",
+      "15-16 Mayıs 2027",
+    ]) {
       assert.ok(user.includes(expected), expected);
     }
   });
@@ -208,11 +238,14 @@ describe("promptlar ve bilinenler", () => {
     }
   });
 
-  test("bilinenler: katalogdaki biletler var, uydurma ayrıntı yok", () => {
-    const facts = describeKnownFacts(FAKE_CATALOG);
-    assert.match(facts, /weekend: cumartesi, pazar/);
-    assert.match(facts, /weekend_booth: .*stand hakkı/);
-    assert.doesNotMatch(facts, /\d+ (USD|dolar)/, "fiyat yalnızca tekliften gelir");
+  test("bilinenler: dört bilet ve liste fiyatı, kampanya kuralları, dahil olmayanlar, vaat edilemeyenler", () => {
+    const facts = describeKnownFacts(SEED_EVENT, SEED_TIERS, SEED_CAMPAIGNS);
+    assert.match(facts, /Founder Pass \(kurucu için\): liste fiyatı \$289/);
+    assert.match(facts, /Investor Pass \(yatırımcı için\): liste fiyatı \$549; organizatör onayı gerektirir/);
+    assert.match(facts, /USFOUNDER40: Founder Pass için \$40 indirim; yalnızca US sakinleri/);
+    assert.match(facts, /dahil OLMAYANLAR: uçak bileti, konaklama, vize/);
+    assert.match(facts, /Vaat EDİLEMEYENLER: bire bir yatırımcı görüşmesi/);
+    assert.doesNotMatch(facts, /231/, "kampanyalı tutar yalnızca sunucunun teklifinden gelir");
   });
 });
 

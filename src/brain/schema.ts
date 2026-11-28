@@ -23,6 +23,8 @@ export const UnderstandingSchema = z.object({
   tone: z.enum(["positive", "neutral", "irritated"]),
   language: z.enum(["tr", "en", "mixed"]),
   facts: z.object({
+    segment: z.enum(["founder", "investor", "operator", "student"]).nullable(),
+    budgetUsd: z.number().nullable(),
     availableDays: z.array(z.enum(DAYS)).nullable(),
     teamSize: z.number().nullable(),
     wantsBooth: z.boolean().nullable(),
@@ -69,7 +71,8 @@ export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | und
   }
 
   const teamSize = raw.facts.teamSize;
-  const validTeam = teamSize !== null && Number.isInteger(teamSize) && teamSize >= 1 && teamSize <= 50;
+  // Sunucu bir teklifte en çok 10 bilete izin verir.
+  const validTeam = teamSize !== null && Number.isInteger(teamSize) && teamSize >= 1 && teamSize <= 10;
   const when = raw.contactWhenDays;
   const validWhen = when !== null && Number.isFinite(when) && when >= 1;
   const days = raw.facts.availableDays ? [...new Set(raw.facts.availableDays)] : [];
@@ -89,6 +92,10 @@ export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | und
     tone: raw.tone,
     language: raw.language,
     facts: {
+      ...(raw.facts.segment ? { segment: raw.facts.segment } : {}),
+      ...(raw.facts.budgetUsd !== null && Number.isFinite(raw.facts.budgetUsd) && raw.facts.budgetUsd > 0
+        ? { budgetUsd: raw.facts.budgetUsd }
+        : {}),
       ...(days.length > 0 ? { availableDays: days } : {}),
       ...(validTeam ? { teamSize } : {}),
       ...(raw.facts.wantsBooth !== null ? { wantsBooth: raw.facts.wantsBooth } : {}),

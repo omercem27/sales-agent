@@ -6,6 +6,8 @@
     "node": ">=24"
   },
   "scripts": {
+    "start": "node scripts/run.ts",
+    "sandbox:check": "node scripts/sandbox-check.ts",
     "test": "node --test \"src/**/*.test.ts\"",
     "policy:check": "node scripts/policy-check.ts",
     "decide": "node scripts/decide.ts",

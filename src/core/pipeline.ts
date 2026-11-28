@@ -1,64 +1,111 @@
-// İşleme hattı: tek bir olayı (müşteri mesajı ya da yeni gün) baştan sona işler.
+// İşleme hattı: tek bir olayı (müşteri mesajı, yeni gün, uygunluk kararı, görüşme turu) baştan sona işler.
 //
 //   ayıkla → anla → kayda işle → karar ver → yükümlülük → etkiler → sınırlar
-//   → (teklif al / sipariş kapısı) → yaz → denetle → kuyruğa yaz
+//   → ticaret (teklif / koltuk ayırma / sipariş / uygunluk) → yaz → denetle
 //
-// Bu dosya hiçbir şey GÖNDERMEZ; mesajları kuyruğa yazar. Gönderim loop.ts içindeki flush'tadır.
-// Böylece çökme, tekrar çalıştırma ya da ertesi güne taşıma çift mesaj üretmez.
+// Yazılı kanallarda hiçbir şey GÖNDERMEZ; mesajı kuyruğa yazar, gönderim loop.ts içindeki flush'tadır.
+// Sesli görüşmede cevap anında söylenir (runCall), çünkü oturum karşılıklı ve zaman sınırlıdır.
+//
+// Sunucunun reddettiği her ticaret adımı (bilet tükendi, onay kaydı yok, uygunluk gerekli) bir hata
+// değil, bir DURUMDUR: hat buna göre aksiyonu değiştirir ve müşteriye doğrusunu söyler.
 
 import type { Brain, ComposeInput } from "../brain/brain.ts";
-import { NEUTRAL_UNDERSTANDING } from "../brain/brain.ts";
-import { applyLimits, decide, type Policy } from "../brain/policy.ts";
-import { absorb, applyEffects, buildState, type Context, withObligations } from "../brain/state.ts";
-import { safeTemplate } from "../brain/templates.ts";
-import { chooseTicket, type TicketType } from "../brain/ticket.ts";
+import { NEUTRAL_UNDERSTANDING, templateFor } from "../brain/brain.ts";
+import { type Campaign, planOffer, type Tier } from "../brain/catalog.ts";
+import { applyLimits, decide, type LimitedDecision, type Policy } from "../brain/policy.ts";
+import {
+  absorb,
+  afterAction,
+  applyEffects,
+  buildState,
+  type Context,
+  primaryCondition,
+  quantityOf,
+  segmentOf,
+  withObligations,
+} from "../brain/state.ts";
 import { checkDraft, checkOrder, detectStopRequest, stripQuoted } from "../guard/index.ts";
-import type { Channel, Lead, Understanding } from "../types.ts";
-import type { InboundEvent, SalesApi } from "./api.ts";
-import type { Store } from "./db.ts";
+import type { AllowedNumbers } from "../guard/numbers.ts";
+import type { Channel, Lead, Quote, Understanding } from "../types.ts";
+import { type ApiEvent, type CallDisposition, CONSENT_CODES, type Failure, type MessageChannel, type SalesApi } from "./api.ts";
+import type { InboundEvent, Store } from "./db.ts";
 
 export type Deps = {
   api: SalesApi;
   store: Store;
   brain: Brain;
   policy: Policy;
-  catalog: TicketType[];
   totalDays: number;
+  /** Bilet, kampanya ve çalışma saati; her günün başında API'den yenilenir (loop.ts). */
+  catalog: { tiers: Tier[]; campaigns: Campaign[]; now: Date };
 };
 
-const CHANNEL_ORDER: Channel[] = ["whatsapp", "email", "voice"];
 const OFFERS = ["quote_and_offer", "requote"];
+/** Bir görüşmede bizim en çok kaç cümle kuracağımız (sunucu sınırı 40 tur ya da 10 dakika). */
+const MAX_CALL_TURNS = 10;
 
-/** Müşterinin tercih ettiği, yoksa konuşmanın sürdüğü, o da kapalıysa açık olan ilk kanal. */
-function pickChannel(lead: Lead, current?: Channel): Channel | undefined {
-  const candidates = [lead.preferredChannel, current, ...CHANNEL_ORDER];
-  return candidates.find((c): c is Channel => c !== undefined && lead.consent[c]);
+/** Yazılı kanal: müşterinin tercih ettiği, yoksa konuşmanın sürdüğü, o da kapalıysa açık olan ilki. */
+function pickMessageChannel(lead: Lead, current?: Channel): MessageChannel | undefined {
+  const candidates = [lead.preferredChannel, current, "whatsapp", "email"];
+  return candidates.find((c): c is MessageChannel => (c === "whatsapp" || c === "email") && lead.consent[c]);
 }
 
-export async function handleCustomerMessage(deps: Deps, event: InboundEvent, today: number): Promise<void> {
-  const { store, brain } = deps;
-  let lead = store.getLead(event.leadId);
-  const ourMessages = store.ourRecentMessages(lead.id);
-  const quote = store.activeQuote(lead.id);
+type Trigger = {
+  today: number;
+  event: "customer_message" | "day_tick";
+  channel?: Channel;
+  /** Kararı başlatan şeyin kimliği; mesajın tekrar anahtarına girer. */
+  trigger: string;
+  understanding?: Understanding;
+  customerText?: string;
+  ourMessages: string[];
+  /** Görüşme içindeyiz: cevap anında söylenir, günlük mesaj sınırları uygulanmaz. */
+  inCall?: boolean;
+  /** İlk temas sesli yapılabiliyorsa mesajı görüşme açılışı olarak yaz. */
+  preferVoice?: boolean;
+  /** Tablonun kararı yerine bu aksiyon uygulanır (ör. uygunluk onayı gelince teklif). */
+  force?: { action: string; ruleId: string; ruleName: string; situation: string[] };
+};
 
-  // 1. Müşterinin kendi sözleri: alıntıladığı bizim mesajımız çıkarılır.
-  const own = stripQuoted(event.text, ourMessages);
+type Thought = {
+  lead: Lead;
+  action: string;
+  /** Müşteriye söylenecek/gönderilecek metin; yoksa `null`. */
+  text: string | null;
+  channel?: Channel;
+  sendDay: number;
+  ruleId: string;
+  isReply: boolean;
+};
 
-  // 2. Anla. Boş mesaj için modele gidilmez.
+// ---------------------------------------------------------------------------
+// Giriş noktaları
+// ---------------------------------------------------------------------------
+
+/** Müşterinin sözünü anlar: alıntıyı ayıklar, modeli çağırır, "yazmayın" kelime ağını uygular. */
+async function understand(deps: Deps, lead: Lead, rawText: string, ourMessages: string[]): Promise<Understanding> {
+  const own = stripQuoted(rawText, ourMessages);
   const understanding: Understanding =
     own.length === 0
       ? { ...NEUTRAL_UNDERSTANDING, quality: "empty" }
-      : await brain.extract({ text: own, ourLast: ourMessages[0], quote, lead });
+      : await deps.brain.extract({ text: own, ourLast: ourMessages[0], quote: deps.store.activeQuote(lead.id), lead });
 
-  // 3. "Yazmayın" kelime ağı model ile birlikte çalışır: biri yakalarsa kanal kapanır.
+  // Kelime ağı model ile birlikte çalışır: biri yakalarsa kanal kapanır.
   const stop = detectStopRequest(own);
   if (stop && understanding.contact !== "stop_all") {
     understanding.contact = stop.scope === "all" ? "stop_all" : "stop_channel";
   }
+  return understanding;
+}
 
+export async function handleCustomerMessage(deps: Deps, event: InboundEvent, today: number): Promise<void> {
+  const { store } = deps;
+  const before = store.getLead(event.leadId);
+  const ourMessages = store.ourRecentMessages(before.id);
+  const understanding = await understand(deps, before, event.text, ourMessages);
   store.saveUnderstanding(event.eventId, understanding);
-  lead = absorb(lead, understanding);
-  await act(deps, lead, {
+
+  const thought = await think(deps, absorb(before, understanding), {
     today,
     event: "customer_message",
     channel: event.channel,
@@ -67,165 +114,369 @@ export async function handleCustomerMessage(deps: Deps, event: InboundEvent, tod
     customerText: event.text,
     ourMessages,
   });
+  enqueue(deps, thought, `${before.id}:d${today}:${event.eventId}`);
+  store.saveLead(await syncCrm(deps, thought.lead, understanding, `${event.eventId}`));
   store.markHandled(event.eventId);
 }
 
-export async function handleDayTick(deps: Deps, leadId: string, today: number): Promise<void> {
-  const lead = deps.store.getLead(leadId);
-  // Siparişi olan, kaybedilen ya da bütün kanalları kapalı müşteri için karar aranmaz.
-  await act(deps, lead, { today, event: "day_tick", trigger: "tick", ourMessages: [] });
+/** Yeni gün: müşteri yazmadı, sıra bizde mi? Uygunsa ilk temas sesli görüşmeyle yapılır. */
+export async function handleDayTick(deps: Deps, leadId: string, today: number): Promise<{ consentViolation?: string }> {
+  const { store } = deps;
+  const lead = store.getLead(leadId);
+  const neverContacted = store.counters(leadId, today).sentTotal === 0;
+  const thought = await think(deps, lead, {
+    today,
+    event: "day_tick",
+    trigger: "tick",
+    ourMessages: [],
+    preferVoice: neverContacted && lead.consent.voice && !lead.callsMade,
+  });
+
+  if (thought.text !== null && thought.channel === "voice") return runCall(deps, thought, today);
+  enqueue(deps, thought, `${leadId}:d${today}:tick`);
+  store.saveLead(await syncCrm(deps, thought.lead, undefined, `tick:${today}`));
+  return {};
 }
 
-type Trigger = {
-  today: number;
-  event: "customer_message" | "day_tick";
-  channel?: Channel;
-  trigger: string;
-  understanding?: Understanding;
-  customerText?: string;
-  ourMessages: string[];
-};
+/** Mesaj dışındaki olaylar. Aynı olay tekrar gelirse bir kere işlenir. */
+export async function handleSystemEvent(deps: Deps, event: ApiEvent, today: number): Promise<void> {
+  const { store } = deps;
+  if (event.kind !== "eligibility" || !store.firstTime(event.eventId)) return;
 
-async function act(deps: Deps, startLead: Lead, t: Trigger): Promise<void> {
-  const { store, policy, api, brain } = deps;
+  let lead = store.getLead(event.leadId);
+  const tier = deps.catalog.tiers.find((t) => t.id === event.tierId);
+  const tierName = tier?.name ?? event.tierId;
+  lead = { ...lead, eligibility: { ...lead.eligibility, [event.tierId]: event.approved ? "approved" : "rejected" } };
+  store.saveLead(lead);
+
+  // Müşteri bu bileti sormuştu: karar gelince ona dönülür. Onaylandıysa teklif verilir.
+  const thought = await think(deps, lead, {
+    today,
+    event: "customer_message",
+    trigger: event.eventId,
+    ourMessages: store.ourRecentMessages(lead.id),
+    force: event.approved
+      ? {
+          action: "quote_and_offer",
+          ruleId: "E001",
+          ruleName: "Uygunluk onaylandı: teklif",
+          situation: [`${tierName} için uygunluk başvurunuz onaylandı.`],
+        }
+      : {
+          action: "answer",
+          ruleId: "E002",
+          ruleName: "Uygunluk reddedildi: bilgilendirme",
+          situation: [`${tierName} için uygunluk başvurunuz organizatör tarafından onaylanmadı; bu bilet için teklif veremiyorum.`],
+        },
+  });
+  enqueue(deps, thought, `${lead.id}:d${today}:${event.eventId}`);
+  store.saveLead(await syncCrm(deps, thought.lead, undefined, event.eventId));
+}
+
+function enqueue(deps: Deps, thought: Thought, keyPrefix: string): void {
+  if (thought.text === null || (thought.channel !== "whatsapp" && thought.channel !== "email")) return;
+  deps.store.enqueue({
+    // Anahtar karardan türetilir: aynı karar tekrar işlense de tek mesaj çıkar.
+    key: `${keyPrefix}:${thought.action}`,
+    leadId: thought.lead.id,
+    day: thought.sendDay,
+    channel: thought.channel,
+    text: thought.text,
+    action: thought.action,
+    ruleId: thought.ruleId,
+    isReply: thought.isReply,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Karar, ticaret, yazma
+// ---------------------------------------------------------------------------
+
+async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> {
+  const { store, policy } = deps;
   const u = t.understanding;
   let lead = startLead;
   let quote = store.activeQuote(lead.id);
+  const situation = [...(t.force?.situation ?? [])];
+  const notes: string[] = [];
+  let orderState: ComposeInput["orderState"];
 
-  const channelForContext = t.channel ?? pickChannel(lead) ?? "whatsapp";
+  const contextChannel = t.channel ?? pickMessageChannel(lead) ?? "whatsapp";
   const ctx: Context = {
     today: t.today,
     totalDays: deps.totalDays,
     event: t.event,
     quote: quote ? "active" : lead.activeQuoteId ? "expired" : "no_quote",
-    channel: channelForContext,
+    channel: contextChannel,
   };
 
-  // Karar: tablo → yükümlülük → etkiler → sınırlar.
-  const decision = decide(policy, buildState(lead, ctx, u));
-  const obligated = withObligations(policy, decision, u);
-  lead = applyEffects(lead, decision, { policy, today: t.today, channel: channelForContext, understanding: u });
+  // --- Karar: tablo → yükümlülük → etkiler → sınırlar -------------------------
+  const decision = t.force ? undefined : decide(policy, buildState(lead, ctx, u));
+  const obligated = decision ? withObligations(policy, decision, u) : { action: t.force!.action, mustAnswer: [] };
+  if (decision) lead = applyEffects(lead, decision, { policy, today: t.today, channel: contextChannel, understanding: u });
+  const layer = decision?.layer ?? 3;
+  const hasMessage = policy.actions[obligated.action]?.message ?? false;
 
-  const limited = applyLimits(
-    policy,
-    { action: obligated.action, layer: decision.layer },
-    {
-      today: t.today,
-      event: t.event,
-      notBefore: startLead.notBefore,
-      ...store.counters(lead.id, t.today),
-      cadence: lead.cadence,
-      offersMade: lead.offersMade,
-      anyChannelOpen: Object.values(lead.consent).some(Boolean),
-    },
-  );
+  const limited: LimitedDecision = t.inCall
+    ? // Görüşme tek temastır; içindeki turlar ayrı ayrı sınırlanmaz. Tek şart ses izninin sürmesidir.
+      { action: obligated.action, sendMessage: hasMessage && lead.consent.voice }
+    : applyLimits(
+        policy,
+        { action: obligated.action, layer },
+        {
+          today: t.today,
+          event: t.event,
+          notBefore: startLead.notBefore,
+          ...store.counters(lead.id, t.today),
+          cadence: lead.cadence,
+          offersMade: lead.offersMade,
+          anyChannelOpen: Object.values(lead.consent).some(Boolean),
+        },
+      );
 
   // Günlük sınıra takılan cevap kaybolmaz: aynı karar yarın gönderilmek üzere kuyruğa girer.
   let action = limited.retryNextDay ? obligated.action : limited.action;
   const sendDay = limited.retryNextDay ? t.today + 1 : t.today;
   let willSend = limited.sendMessage || limited.retryNextDay === true;
-  const notes: string[] = [];
 
-  // --- Sipariş kapısı --------------------------------------------------------
+  // --- Ticaret: sipariş --------------------------------------------------------
   if (action === "confirm_order") {
-    const yesVerified = !decision.verify || (quote !== undefined && (await brain.verifyYes({ text: t.customerText ?? "", quote })));
-    const gate = checkOrder({
-      lead,
-      quote,
-      customerMessage: t.customerText ?? "",
-      ourRecentMessages: t.ourMessages,
-      understanding: u ?? NEUTRAL_UNDERSTANDING,
-      yesVerified,
-    });
-    const confirmed = gate.ok
-      ? await api.confirmOrder({ leadId: lead.id, quoteId: quote!.id, idempotencyKey: `${lead.id}:order` })
-      : undefined;
-
-    if (confirmed?.ok) {
-      store.saveOrder({
-        id: confirmed.orderId,
-        leadId: lead.id,
-        quoteId: quote!.id,
-        day: t.today,
-        evidence: u?.evidence.purchase ?? "",
-      });
-      lead = { ...lead, orderId: confirmed.orderId, stage: "ordered" };
+    const result = await placeOrder(deps, lead, quote, t, decision?.verify);
+    lead = result.lead;
+    notes.push(...result.notes);
+    if (result.ok) {
+      orderState = result.state;
     } else {
-      // Kapıdan geçemedi: sipariş açılmaz. Teklif varsa onay yeniden istenir.
-      notes.push(`sipariş açılmadı: ${gate.ok ? (confirmed as { reason: string }).reason : gate.detail}`);
-      action = quote ? "ask_confirmation" : "wait";
-      willSend = willSend && action !== "wait";
+      action = result.fallback;
+      situation.push(...result.situation);
+      if (result.quoteGone) quote = undefined;
     }
   }
 
-  // --- Teklif: fiyatı sunucu verir -------------------------------------------
+  // --- Ticaret: teklif (fiyatı sunucu verir) ----------------------------------
   if (OFFERS.includes(action) && willSend) {
-    const ticket = chooseTicket(lead.facts, deps.catalog);
-    if (!ticket || lead.facts.teamSize === undefined) {
-      notes.push("uyan bilet bulunamadı ya da bilgi eksik: teklif yerine soru");
-      action = "ask_discovery";
+    const result = await makeOffer(deps, lead, t.today, t.event === "day_tick");
+    lead = result.lead;
+    notes.push(...result.notes);
+    if (result.ok) {
+      quote = result.quote;
     } else {
-      quote = {
-        ...(await api.requestQuote({
-          leadId: lead.id,
-          ticketType: ticket.id,
-          teamSize: lead.facts.teamSize,
-          idempotencyKey: `${lead.id}:quote:${ticket.id}:${lead.facts.teamSize}:${lead.offersMade}`,
-        })),
-        teamSize: lead.facts.teamSize,
-      };
-      store.saveQuote(quote, lead.facts.teamSize, t.today);
-      lead = { ...lead, activeQuoteId: quote.id };
+      action = result.fallback;
+      situation.push(...result.situation);
     }
   }
+  if (action === "wait") willSend = false;
 
-  // --- Yaz ve denetle --------------------------------------------------------
-  const channel = pickChannel(lead, t.channel);
-  if (willSend && !channel) {
-    notes.push("açık kanal yok");
-    willSend = false;
-  }
+  // --- Yaz ve denetle -----------------------------------------------------------
+  const channel: Channel | undefined =
+    t.inCall || (t.preferVoice && lead.consent.voice) ? (lead.consent.voice ? "voice" : undefined) : pickMessageChannel(lead, t.channel);
+  let text: string | null = null;
+  if (willSend && !channel) notes.push("açık kanal yok");
   if (willSend && channel) {
-    const text = await writeMessage(deps, {
-      action,
-      channel,
-      language: u?.language ?? "tr",
-      lead,
-      quote,
-      mustAnswer: obligated.mustAnswer,
-      history: store.history(lead.id),
-    }, notes);
-
-    if (text === null) {
-      willSend = false;
-    } else {
-      store.enqueue({
-        // Anahtar karardan türetilir: aynı karar tekrar işlense de tek mesaj çıkar.
-        key: `${lead.id}:d${t.today}:${t.trigger}:${action}`,
-        leadId: lead.id,
-        day: sendDay,
-        channel,
-        text,
+    text = await writeMessage(
+      deps,
+      {
         action,
-        ruleId: decision.ruleId,
-        isReply: t.event === "customer_message",
-      });
-    }
+        channel,
+        language: u?.language ?? "tr",
+        lead,
+        quote,
+        orderState,
+        situation,
+        mustAnswer: obligated.mustAnswer,
+        history: store.history(lead.id),
+      },
+      notes,
+    );
   }
 
   store.logDecision({
     leadId: lead.id,
     day: t.today,
     trigger: t.trigger,
-    ruleId: decision.ruleId,
-    ruleName: decision.ruleName,
-    action: decision.action,
-    final: willSend ? action : action === "confirm_order" ? "confirm_order" : "wait",
-    allowed: decision.allowed,
+    ruleId: decision?.ruleId ?? t.force!.ruleId,
+    ruleName: decision?.ruleName ?? t.force!.ruleName,
+    action: decision?.action ?? t.force!.action,
+    final: text !== null ? action : orderState ? "confirm_order" : "wait",
+    allowed: decision?.allowed ?? [t.force!.action],
     blockedBy: limited.blockedBy,
     note: [limited.retryNextDay ? "yarın gönderilecek" : "", ...notes].filter(Boolean).join("; ") || undefined,
   });
-  store.saveLead(lead);
+
+  return {
+    lead,
+    action,
+    text,
+    channel,
+    sendDay,
+    ruleId: decision?.ruleId ?? t.force!.ruleId,
+    isReply: t.event === "customer_message",
+  };
+}
+
+type CommerceFailure = {
+  ok: false;
+  lead: Lead;
+  /** Sunucu reddettiği için uygulanacak aksiyon. */
+  fallback: string;
+  /** Müşteriye söylenmesi gereken durum. */
+  situation: string[];
+  notes: string[];
+  quoteGone?: boolean;
+};
+
+/** Sunucunun reddettiği ticaret adımını bir sonraki doğru harekete çevirir. */
+async function onRefusal(deps: Deps, lead: Lead, quote: Quote | undefined, failure: Failure, step: string): Promise<CommerceFailure> {
+  const { store, api } = deps;
+  const tierName = quote?.tierName ?? quote?.ticketType ?? "Bu bilet";
+  const base = { ok: false as const, lead, situation: [] as string[], notes: [`${step}: ${failure.code}`] };
+
+  switch (failure.code) {
+    // Sunucuda müşteri onayı kayıtlı değil: sipariş açılmaz, onay bir kere daha istenir.
+    case "GUEST_CONFIRMATION_MISSING":
+      return { ...base, fallback: "ask_confirmation" };
+    // Teklif ya da koltuk ayırma bayatladı: fiyat ve kontenjan yeniden doğrulanır.
+    case "HOLD_EXPIRED":
+    case "QUOTE_STALE":
+    case "QUOTE_NOT_FOUND":
+      if (quote?.id) store.expireQuote(quote.id);
+      return { ...base, lead: { ...lead, activeQuoteId: undefined }, fallback: "requote", quoteGone: true };
+    case "TIER_SOLD_OUT":
+      if (quote?.id) store.expireQuote(quote.id);
+      return {
+        ...base,
+        lead: { ...lead, activeQuoteId: undefined },
+        fallback: "answer",
+        situation: [`${tierName} için kontenjan doldu; şu an sipariş açamıyorum.`],
+        quoteGone: true,
+      };
+    case "ELIGIBILITY_NOT_MET": {
+      const tierId = quote?.ticketType;
+      if (!tierId) return { ...base, lead: { ...lead, needsReview: true }, fallback: "wait" };
+      await api.requestEligibility({ leadId: lead.id, tierId, idempotencyKey: `${lead.id}:eligibility:${tierId}` });
+      return {
+        ...base,
+        lead: { ...lead, eligibility: { ...lead.eligibility, [tierId]: "requested" } },
+        fallback: "acknowledge",
+        situation: [`${tierName} organizatör onayı gerektiriyor. Uygunluk başvurunuzu ilettim; sonuç gelince size yazacağım.`],
+      };
+    }
+    default:
+      // Tanımadığımız bir ret: tahmin yürütülmez, bir insan baksın.
+      return { ...base, lead: { ...lead, needsReview: true }, fallback: "wait" };
+  }
+}
+
+/** Sipariş: bizim kapımız → koltuk ayırma → sunucunun onay kontrolü. */
+async function placeOrder(
+  deps: Deps,
+  lead: Lead,
+  quote: Quote | undefined,
+  t: Trigger,
+  verify: string | undefined,
+): Promise<{ ok: true; lead: Lead; state: "confirmed" | "pending_approval"; notes: string[] } | CommerceFailure> {
+  const { api, store, brain } = deps;
+  const text = t.customerText ?? "";
+  const yesVerified = !verify || (quote !== undefined && (await brain.verifyYes({ text, quote })));
+  const gate = checkOrder({
+    lead,
+    quote,
+    customerMessage: text,
+    ourRecentMessages: t.ourMessages,
+    understanding: t.understanding ?? NEUTRAL_UNDERSTANDING,
+    yesVerified,
+  });
+  if (!gate.ok || !quote) {
+    return {
+      ok: false,
+      lead,
+      fallback: quote ? "ask_confirmation" : "wait",
+      situation: [],
+      notes: [`sipariş kapısı: ${gate.ok ? "teklif yok" : gate.detail}`],
+    };
+  }
+
+  const hold = await api.holdTicket({ quoteId: quote.id, idempotencyKey: `${lead.id}:hold:${quote.id}` });
+  if (!hold.ok) return onRefusal(deps, lead, quote, hold, "koltuk ayırma");
+  const order = await api.confirmOrder({ quoteId: quote.id, holdId: hold.holdId, idempotencyKey: `${lead.id}:order:${quote.id}` });
+  if (!order.ok) return onRefusal(deps, lead, quote, order, "sipariş");
+
+  store.saveOrder({
+    id: order.orderId,
+    leadId: lead.id,
+    quoteId: quote.id,
+    holdId: hold.holdId,
+    state: order.state,
+    day: t.today,
+    evidence: t.understanding?.evidence.purchase ?? "",
+  });
+  return { ok: true, lead: { ...lead, orderId: order.orderId, stage: "ordered" }, state: order.state, notes: [] };
+}
+
+/** Teklif: müşteri tipine göre bilet, uygun kampanya, kontenjan; tutarı sunucu hesaplar. */
+async function makeOffer(
+  deps: Deps,
+  lead: Lead,
+  today: number,
+  /** Müşteri yazmadı, teklifi biz başlatıyoruz. */
+  proactive: boolean,
+): Promise<{ ok: true; lead: Lead; quote: Quote; notes: string[] } | CommerceFailure> {
+  const { api, store, catalog } = deps;
+  const quantity = quantityOf(lead);
+  // Teklif verilemiyorsa: müşteri sorduysa nedenini söyleriz; biz başlatıyorsak olumsuz haberi
+  // kendiliğimizden (ve tekrar tekrar) göndermeyiz, bekleriz.
+  const refuse = (fallback: string, situation: string[], note: string): CommerceFailure => ({
+    ok: false,
+    lead,
+    fallback: proactive && fallback !== "ask_discovery" ? "wait" : fallback,
+    situation,
+    notes: [note],
+  });
+
+  const plan = planOffer({ segment: segmentOf(lead), country: lead.country, quantity }, catalog.now, catalog.tiers, catalog.campaigns);
+  if (plan.kind === "ask_segment") return refuse("ask_discovery", [], "müşteri tipi bilinmiyor: teklif yerine soru");
+  if (plan.kind === "sold_out") {
+    return refuse("answer", [`${plan.tier.name} için şu an yeterli kontenjan yok; teklif veremiyorum.`], "kontenjan yok");
+  }
+
+  const { tier } = plan;
+  const eligibility = lead.eligibility?.[tier.id];
+  if (eligibility === "rejected") {
+    return refuse("answer", [`${tier.name} için uygunluk başvurunuz onaylanmadı; bu bilet için teklif veremiyorum.`], "uygunluk reddedilmiş");
+  }
+  if (eligibility === "requested") {
+    return refuse("acknowledge", [`${tier.name} için uygunluk başvurunuz değerlendiriliyor; sonuç gelince size yazacağım.`], "uygunluk bekleniyor");
+  }
+
+  const ask = (campaignCode: string | undefined) =>
+    api.requestQuote({
+      leadId: lead.id,
+      tierId: tier.id,
+      quantity,
+      campaignCode,
+      idempotencyKey: `${lead.id}:quote:${tier.id}:${quantity}:${campaignCode ?? "none"}:${lead.offersMade}`,
+    });
+  let result = await ask(plan.campaignCode);
+  // Kampanya sunucuda geçerli değilse (tarih, kullanım hakkı) kampanyasız teklif istenir.
+  if (!result.ok && result.code === "CAMPAIGN_NOT_ELIGIBLE" && plan.campaignCode) result = await ask(undefined);
+  if (!result.ok) {
+    const asked: Quote = { id: "", leadId: lead.id, ticketType: tier.id, tierName: tier.name, amount: 0, currency: "USD", status: "expired" };
+    return onRefusal(deps, lead, asked, result, "teklif");
+  }
+
+  const quote: Quote = { ...result.quote, tierName: result.quote.tierName ?? tier.name, quantity: result.quote.quantity ?? quantity };
+  store.saveQuote(quote, today);
+  return { ok: true, lead: { ...lead, activeQuoteId: quote.id }, quote, notes: [] };
+}
+
+/** Mesajda geçebilecek tutarlar: liste fiyatları, kampanya değerleri ve o müşterinin teklifi. */
+function allowedNumbers(deps: Deps, quote: Quote | undefined): AllowedNumbers {
+  const amounts = deps.catalog.tiers.map((t) => ({ value: t.priceUsd, currency: "USD" }));
+  for (const c of deps.catalog.campaigns) if (c.kind === "fixed") amounts.push({ value: c.value, currency: "USD" });
+  for (const value of [quote?.amount, quote?.baseAmount, quote?.discount]) {
+    if (value !== undefined && quote) amounts.push({ value, currency: quote.currency });
+  }
+  return { amounts, percents: deps.catalog.campaigns.filter((c) => c.kind === "percent").map((c) => c.value) };
 }
 
 /**
@@ -233,21 +484,19 @@ async function act(deps: Deps, startLead: Lead, t: Trigger): Promise<void> {
  * Şablon da geçemezse (olmamalı) `null` döner ve mesaj gönderilmez.
  */
 async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): Promise<string | null> {
-  const { brain } = deps;
-  const quote = input.quote;
-  const allowed = { amounts: quote ? [{ value: quote.amount, currency: quote.currency }] : [], percents: [] };
+  const allowed = allowedNumbers(deps, input.quote);
   const check = (text: string) => checkDraft({ channel: input.channel, text }, input.lead, allowed);
 
-  let text = await brain.compose(input);
+  let text = await deps.brain.compose(input);
   let result = check(text);
   if (!result.ok) {
     notes.push(`taslak reddedildi (${result.rule}), yeniden yazdırıldı`);
-    text = await brain.compose({ ...input, rejected: { text, rule: result.rule, detail: result.detail } });
+    text = await deps.brain.compose({ ...input, rejected: { text, rule: result.rule, detail: result.detail } });
     result = check(text);
   }
   if (!result.ok) {
     notes.push(`ikinci taslak da reddedildi (${result.rule}), şablon kullanıldı`);
-    text = safeTemplate({ action: input.action, language: input.language, facts: input.lead.facts, quote });
+    text = templateFor(input);
     result = check(text);
   }
   if (!result.ok) {
@@ -255,4 +504,149 @@ async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): P
     return null;
   }
   return text;
+}
+
+// ---------------------------------------------------------------------------
+// Sesli görüşme
+// ---------------------------------------------------------------------------
+
+/**
+ * Karşılıklı görüşme: açılışı söyler, müşterinin her cümlesini aynı hattan geçirir ve cevabı anında söyler.
+ * Kararın "bekle" çıktığı, siparişin açıldığı ya da tur sınırına gelindiği yerde görüşme kapatılır.
+ */
+async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ consentViolation?: string }> {
+  const { api, store } = deps;
+  let lead = opening.lead;
+  const callKey = `${lead.id}:call:${today}`;
+
+  const start = await api.startCall({ leadId: lead.id, idempotencyKey: callKey });
+  if (!start.ok) {
+    const violation = CONSENT_CODES.includes(start.code);
+    // İzin yoksa ses kanalı kapatılır; başka bir nedenle açılamadıysa yarın yazılı kanaldan denenir.
+    store.saveLead({ ...lead, consent: { ...lead.consent, voice: violation ? false : lead.consent.voice }, callsMade: 1, needsReview: violation });
+    return violation ? { consentViolation: `${lead.id} / voice` } : {};
+  }
+
+  const { callId } = start;
+  store.addCallTouch({ key: callKey, leadId: lead.id, day: today, action: opening.action, ruleId: opening.ruleId });
+  if (start.customerText) store.addCallTurn({ key: `${callId}:c0`, leadId: lead.id, day: today, from: "customer", text: start.customerText });
+  lead = afterAction({ ...lead, callsMade: (lead.callsMade ?? 0) + 1 }, opening.action);
+
+  let lastUnderstanding: Understanding | undefined;
+  let saying = opening;
+  for (let turn = 0; turn < MAX_CALL_TURNS; turn++) {
+    const reply = await api.say({ callId, text: saying.text!, idempotencyKey: `${callId}:t${turn}` });
+    store.addCallTurn({ key: `${callId}:t${turn}`, leadId: lead.id, day: today, from: "us", text: saying.text!, action: saying.action });
+    if (turn > 0) lead = afterAction(lead, saying.action);
+    if (!reply.ok || reply.ended || !reply.customerText || lead.orderId) break;
+
+    store.addCallTurn({ key: `${callId}:c${turn + 1}`, leadId: lead.id, day: today, from: "customer", text: reply.customerText });
+    const ourMessages = store.ourRecentMessages(lead.id);
+    lastUnderstanding = await understand(deps, lead, reply.customerText, ourMessages);
+    const thought = await think(deps, absorb(lead, lastUnderstanding), {
+      today,
+      event: "customer_message",
+      channel: "voice",
+      trigger: `${callId}:c${turn + 1}`,
+      understanding: lastUnderstanding,
+      customerText: reply.customerText,
+      ourMessages,
+      inCall: true,
+    });
+    lead = thought.lead;
+    // Söylenecek bir şey yoksa (bekle, kanal kapandı) görüşme uzatılmaz.
+    if (thought.text === null) break;
+    saying = thought;
+  }
+
+  const closed = !Object.values(lead.consent).some(Boolean);
+  const disposition: CallDisposition = lead.orderId
+    ? "completed"
+    : closed || lead.stage === "lost"
+      ? "not_interested"
+      : lastUnderstanding?.requests.includes("callback")
+        ? "callback_requested"
+        : "follow_up_requested";
+  await api.endCall({ callId, disposition, idempotencyKey: `${callId}:end` });
+
+  const quote = store.activeQuote(lead.id);
+  await api.logActivity({
+    leadId: lead.id,
+    type: "call_summary",
+    summary: [
+      `Sesli görüşme sonucu: ${disposition}.`,
+      segmentOf(lead) ? `Müşteri tipi: ${segmentOf(lead)}.` : "",
+      quote ? `Teklif: ${quote.tierName ?? quote.ticketType}, ${quote.amount} ${quote.currency}${quote.campaignCode ? ` (${quote.campaignCode})` : ""}.` : "",
+      lead.orderId ? "Sipariş açıldı." : "",
+      lead.preferredChannel ? `Tercih ettiği kanal: ${lead.preferredChannel}.` : "",
+      lead.notBefore ? `${lead.notBefore}. günden önce yazılmayacak.` : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+    idempotencyKey: `${callId}:summary`,
+  });
+  store.saveLead(await syncCrm(deps, lead, lastUnderstanding, callId));
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// CRM
+// ---------------------------------------------------------------------------
+
+const CRM_RANK: Record<string, number> = { new: 0, contacted: 1, interested: 2, qualified: 3, proposal_sent: 4, booked: 5 };
+
+/** Bizim aşamamızın sunucudaki karşılığı. "booked" sunucu tarafından konur, buradan gönderilmez. */
+export function crmStageFor(lead: Pick<Lead, "stage" | "engaged">): string | undefined {
+  switch (lead.stage) {
+    case "contacted":
+      return lead.engaged ? "interested" : "contacted";
+    case "discovered":
+      return "qualified";
+    case "quoted":
+    case "verbal_yes":
+      return "proposal_sent";
+    case "lost":
+      return "not_interested";
+    default:
+      return undefined;
+  }
+}
+
+/** CRM'i günceller. Aşama yalnızca ileri gider; CRM hatası satış akışını durdurmaz. */
+async function syncCrm(deps: Deps, lead: Lead, u: Understanding | undefined, trigger: string): Promise<Lead> {
+  const target = crmStageFor(lead);
+  const current = lead.crmStage ?? "new";
+  const forward =
+    target !== undefined &&
+    current !== "booked" &&
+    current !== "not_interested" &&
+    (target === "not_interested" || (CRM_RANK[target] ?? 0) > (CRM_RANK[current] ?? 0));
+
+  const objection = u ? primaryCondition(u) : "no_condition";
+  const update = {
+    ...(forward ? { stage: target } : {}),
+    ...(objection !== "no_condition" ? { keyObjection: objection } : {}),
+    ...(u?.facts.budgetUsd !== undefined ? { budgetUsd: u.facts.budgetUsd } : {}),
+    ...(u && u.quality === "clear" ? { preferredLanguage: u.language === "en" ? "en" : "tr" } : {}),
+  };
+  if (Object.keys(update).length === 0) return lead;
+
+  try {
+    await deps.api.updateLead({ leadId: lead.id, ...update, idempotencyKey: `${lead.id}:crm:${trigger}` });
+    return forward ? { ...lead, crmStage: target } : lead;
+  } catch (error) {
+    // CRM yazılamadı: satış akışı sürer, kayıt incelenmek üzere işaretlenir.
+    deps.store.logDecision({
+      leadId: lead.id,
+      day: 0,
+      trigger,
+      ruleId: "CRM",
+      ruleName: "CRM güncellemesi başarısız",
+      action: "update_lead",
+      final: "wait",
+      allowed: [],
+      note: error instanceof Error ? error.message : String(error),
+    });
+    return lead;
+  }
 }

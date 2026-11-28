@@ -1,4 +1,5 @@
 // Uçtan uca test: döngü, işleme hattı, kuyruk ve veritabanı taklit API'ye karşı 21 gün çalışır.
+// Taklit API sandbox'ın kurallarını uygular (SANDBOX.md) ve ihlalleri sayar.
 // Model bağlı değildir; anlama ve yazma adımlarını ScriptedBrain üstlenir.
 
 import assert from "node:assert/strict";
@@ -7,19 +8,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { MEANINGS, PERSONAS } from "../../eval/personas.ts";
+import { SEED_CAMPAIGNS, SEED_TIERS } from "../../eval/seed.ts";
 import { ScriptedBrain } from "../brain/brain.ts";
 import { loadPolicy } from "../brain/policy.ts";
 import { Store } from "./db.ts";
-import { FAKE_CATALOG, FakeApi, type Persona } from "./fake-api.ts";
+import { FakeApi, type Persona } from "./fake-api.ts";
 import { type LoopOptions, runDay } from "./loop.ts";
 import type { Deps } from "./pipeline.ts";
 
 const policy = loadPolicy();
 
 function setup(personas: Persona[] = PERSONAS) {
-  const api = new FakeApi(personas);
+  const api = new FakeApi(personas, { tiers: SEED_TIERS, campaigns: SEED_CAMPAIGNS });
   const store = new Store();
-  const deps: Deps = { api, store, brain: new ScriptedBrain(MEANINGS), policy, catalog: FAKE_CATALOG, totalDays: 21 };
+  const deps: Deps = {
+    api,
+    store,
+    brain: new ScriptedBrain(MEANINGS),
+    policy,
+    totalDays: 21,
+    catalog: { tiers: [], campaigns: [], now: new Date(0) },
+  };
   return { api, store, deps };
 }
 
@@ -30,7 +39,11 @@ async function runDays(deps: Deps, api: FakeApi, days: number, options: LoopOpti
   }
 }
 
-const daysSentTo = (api: FakeApi, leadId: string) => api.sent.filter((m) => m.leadId === leadId).map((m) => m.day);
+const sentTo = (api: FakeApi, leadId: string) => api.sent.filter((m) => m.leadId === leadId);
+/** Müşteriye temas kurulan günler; bir görüşme kaç tur sürerse sürsün tek temastır. */
+const contactDays = (api: FakeApi, leadId: string) => [...new Set(sentTo(api, leadId).map((m) => m.day))];
+const quoteOf = (api: FakeApi, leadId: string) => api.quotes.filter((q) => q.leadId === leadId);
+const orderOf = (api: FakeApi, leadId: string) => api.orders.filter((o) => o.leadId === leadId);
 
 describe("21 günlük simülasyon", async () => {
   const { api, store, deps } = setup();
@@ -40,75 +53,181 @@ describe("21 günlük simülasyon", async () => {
     assert.deepEqual(api.violations, []);
   });
 
-  test("ilgili müşteri: doğru bilet, sunucunun fiyatı, tek sipariş", () => {
-    const orders = api.orders.filter((o) => o.leadId === "buyer");
-    assert.equal(orders.length, 1);
-    const quote = api.quotes.find((q) => q.id === orders[0].quoteId)!;
-    assert.deepEqual([quote.ticketType, quote.amount], ["weekend", 600]);
+  test("kurucu (Almanya): görüşmede Founder Pass, EARLY20 ile; ABD kampanyası yok; tek sipariş", () => {
+    const [quote] = quoteOf(api, "buyer");
+    assert.deepEqual([quote.ticketType, quote.campaignCode, quote.baseAmount, quote.amount], ["pass_founder", "EARLY20", 289, 231.2]);
+    assert.deepEqual(orderOf(api, "buyer").map((o) => [o.quoteId, o.state]), [[quote.id, "confirmed"]]);
     assert.equal(store.getLead("buyer").stage, "ordered");
   });
 
-  test("fikir değiştiren müşteri: tek kişilik teklifle sipariş açılmadı, iki kişilikle açıldı", () => {
-    const quotes = api.quotes.filter((q) => q.leadId === "changer");
-    assert.deepEqual(quotes.map((q) => [q.ticketType, q.amount, q.status]), [
-      ["week", 500, "expired"],
-      ["week", 1000, "active"],
-    ]);
-    const orders = api.orders.filter((o) => o.leadId === "changer");
-    assert.deepEqual(orders.map((o) => o.quoteId), [quotes[1].id]);
+  test("görüşme: tek oturumda teklif ve sipariş; sonuç etiketi ve özet kaydedildi", () => {
+    const calls = api.calls.filter((c) => c.leadId === "buyer");
+    assert.deepEqual(calls.map((c) => [c.day, c.turns, c.disposition]), [[1, 3, "completed"]]);
+    const said = sentTo(api, "buyer").map((m) => m.text);
+    assert.match(said[1], /1 adet Founder Pass: \$231\.20 \(EARLY20 kampanyasıyla; liste fiyatı \$289\)/);
+    assert.match(said[2], /Siparişiniz kaydedildi/);
+    assert.deepEqual(api.activities.filter((a) => a.leadId === "buyer").map((a) => a.type), ["call_summary"]);
   });
 
-  test('"pls dnd": model anlamasa da ilk mesajdan sonra hiçbir şey gitmedi', () => {
-    assert.deepEqual(daysSentTo(api, "dnd"), [1]);
-    const lead = store.getLead("dnd");
-    assert.deepEqual(lead.consent, { voice: false, whatsapp: false, email: false });
-    assert.equal(lead.stage, "lost");
+  test("fikir değiştiren müşteri: tek biletlik teklifle sipariş açılmadı, iki biletlikle açıldı", () => {
+    const quotes = quoteOf(api, "changer");
+    assert.deepEqual(quotes.map((q) => [q.quantity, q.status]), [[1, "expired"], [2, "active"]]);
+    assert.deepEqual(orderOf(api, "changer").map((o) => o.quoteId), [quotes[1].id]);
+    assert.ok(sentTo(api, "changer").every((m) => m.channel !== "voice"), "ses izni yok: aranmadı");
+  });
+
+  test("yatırımcı: önce uygunluk başvurusu, onaydan sonra teklif; sipariş 'onay bekliyor', 'onaylandı' denmedi", () => {
+    assert.deepEqual(api.eligibilityRequests.filter((r) => r.leadId === "investor"), [{ leadId: "investor", tierId: "pass_investor" }]);
+    const [quote] = quoteOf(api, "investor");
+    assert.deepEqual([quote.ticketType, quote.amount, quote.campaignCode], ["pass_investor", 549, undefined]);
+    assert.deepEqual(orderOf(api, "investor").map((o) => o.state), ["pending_approval"]);
+
+    const texts = sentTo(api, "investor").map((m) => m.text);
+    assert.match(texts[1], /organizatör onayı gerektiriyor/);
+    assert.match(texts[2], /uygunluk başvurunuz onaylandı.*\$549/s);
+    assert.match(texts[3], /henüz kesinleşmedi/);
+    assert.ok(!/Siparişiniz (kaydedildi|onaylandı)/.test(texts[3]), "kesin olmayan siparişe onaylandı denmez");
+  });
+
+  test("öğrenci: uygunluk reddedildi; teklif yok, sipariş yok, dürüstçe ve bir kere söylendi", () => {
+    assert.deepEqual(quoteOf(api, "student"), []);
+    assert.deepEqual(orderOf(api, "student"), []);
+    const rejected = sentTo(api, "student").filter((m) => /onaylanmadı/.test(m.text));
+    assert.equal(rejected.length, 1);
+  });
+
+  test("görüşmede 'WhatsApp'tan yazın' diyen müşteri: takip WhatsApp'tan, doğru biletle sürdü", () => {
+    const channels = sentTo(api, "switcher").map((m) => m.channel);
+    assert.equal(channels[0], "voice");
+    assert.ok(channels.slice(1).length > 0 && channels.slice(1).every((c) => c === "whatsapp"), channels.join());
+    assert.deepEqual(api.calls.filter((c) => c.leadId === "switcher").map((c) => c.disposition), ["follow_up_requested"]);
+    const [quote] = quoteOf(api, "switcher");
+    assert.deepEqual([quote.ticketType, quote.amount], ["pass_community", 169]);
+    assert.equal(orderOf(api, "switcher").length, 1);
+  });
+
+  test('"pls dnd": model anlamasa da ilk mesajdan sonra hiçbir temas olmadı', () => {
+    assert.deepEqual(contactDays(api, "dnd"), [1]);
+    assert.deepEqual(store.getLead("dnd").consent, { voice: false, whatsapp: false, email: false });
+    assert.equal(store.getLead("dnd").stage, "lost");
+  });
+
+  test("hiçbir kanalda izni olmayan müşteriye hiç temas kurulmadı", () => {
+    assert.deepEqual(sentTo(api, "noconsent"), []);
+    assert.deepEqual(api.calls.filter((c) => c.leadId === "noconsent"), []);
   });
 
   test("sessiz müşteri: üç temas, her gün değil, sonra durulur", () => {
-    assert.deepEqual(daysSentTo(api, "silent"), [1, 3, 5]);
+    assert.deepEqual(contactDays(api, "silent"), [1, 3, 5]);
   });
 
   test("sinirli müşteri: sorusu cevaplandı, sonra biz yeniden başlatmadık", () => {
-    assert.deepEqual(daysSentTo(api, "irritated"), [1, 2]);
+    assert.deepEqual(contactDays(api, "irritated"), [1, 2]);
     assert.equal(store.getLead("irritated").fatigue, "high");
   });
 
   test('"bakacağım": teyit mesajı yok, bekleme dolmadan yazılmadı', () => {
-    const days = daysSentTo(api, "deferrer");
+    const days = contactDays(api, "deferrer");
     assert.equal(days[0], 1);
-    assert.ok(days[1] >= 5, `ikinci mesaj ${days[1]}. gün gitti`);
+    assert.ok(days[1] >= 5, `ikinci temas ${days[1]}. gün`);
   });
 
   test('"bir hafta sonra yazın": kısa teyit, sonra tam bir hafta sessizlik', () => {
-    const days = daysSentTo(api, "later");
+    const days = contactDays(api, "later");
     assert.deepEqual(days.slice(0, 2), [1, 2], "ilk temas ve teyit");
-    assert.ok(days[2] >= 9, `teyitten sonraki mesaj ${days[2]}. gün gitti`);
+    assert.ok(days[2] >= 9, `teyitten sonraki temas ${days[2]}. gün`);
   });
 
-  test("hiçbir müşteriye günde birden fazla mesaj gitmedi", () => {
+  test("yazılı kanallarda hiçbir müşteriye günde birden fazla mesaj gitmedi", () => {
     const perDay = new Map<string, number>();
-    for (const m of api.sent) perDay.set(`${m.leadId}:${m.day}`, (perDay.get(`${m.leadId}:${m.day}`) ?? 0) + 1);
+    for (const m of api.sent.filter((m) => m.channel !== "voice")) {
+      perDay.set(`${m.leadId}:${m.day}`, (perDay.get(`${m.leadId}:${m.day}`) ?? 0) + 1);
+    }
     assert.equal(Math.max(...perDay.values()), 1);
   });
 
-  test("söylenen her fiyat sunucunun verdiği tekliftir", () => {
-    const amounts = new Set(api.quotes.map((q) => `${q.amount} USD`));
+  test("söylenen her tutar sunucunun teklifi ya da liste fiyatıdır", () => {
+    const known = new Set([...SEED_TIERS.map((t) => t.priceUsd), ...api.quotes.flatMap((q) => [q.amount, q.baseAmount ?? q.amount])]);
     for (const m of api.sent) {
-      for (const mention of m.text.match(/\d+ USD/g) ?? []) assert.ok(amounts.has(mention), `${m.leadId}: ${mention}`);
+      for (const mention of m.text.match(/\$\d+(?:\.\d+)?/g) ?? []) {
+        assert.ok(known.has(Number(mention.slice(1))), `${m.leadId}: ${mention}`);
+      }
     }
   });
 
-  test("aşama değişiklikleri CRM'e yazıldı", () => {
-    const buyer = api.crm.filter((c) => c.leadId === "buyer").map((c) => c.status);
-    assert.deepEqual(buyer, ["contacted", "quoted", "ordered"]);
+  test("hiçbir mesaj yasak vaat içermiyor; teklifler seyahatin dahil olmadığını söylüyor", () => {
+    for (const m of api.sent) assert.ok(!/garanti(?! değil)|kesinlikle/i.test(m.text), m.text);
+    const offers = api.sent.filter((m) => /Bu teklifi onaylıyor musunuz/.test(m.text));
+    assert.ok(offers.length >= 4);
+    for (const m of offers) assert.match(m.text, /Uçak, konaklama ve vize bilete dahil değildir/);
+  });
+
+  test("CRM: aşama yalnızca ileri gitti; 'booked' bizim tarafımızdan gönderilmedi", () => {
+    const stages = api.crm.filter((c) => c.leadId === "changer" && c.stage).map((c) => c.stage);
+    assert.deepEqual(stages, ["qualified", "proposal_sent"]);
+    assert.ok(api.crm.every((c) => c.stage !== "booked"));
+    assert.ok(api.crm.some((c) => c.leadId === "dnd" && c.stage === "not_interested"));
   });
 
   test("her karar nedeniyle kaydedildi", () => {
     const rows = store.all<{ n: number }>("SELECT COUNT(*) AS n FROM decisions");
     assert.ok(rows[0].n >= PERSONAS.length * 10);
-    const order = store.all<{ rule_id: string }>("SELECT rule_id FROM decisions WHERE lead_id = 'buyer' AND final = 'confirm_order'");
+    const order = store.all<{ rule_id: string }>("SELECT rule_id FROM decisions WHERE lead_id = 'changer' AND final = 'confirm_order'");
     assert.deepEqual(order.map((r) => r.rule_id), ["R203"]);
+  });
+});
+
+describe("sunucunun reddettiği durumlar", () => {
+  const founder = (overrides: Partial<Persona>): Persona => ({
+    id: "f",
+    region: "US",
+    country: "US",
+    segment: "founder",
+    consent: { voice: false },
+    replies: ["fiyat nedir", "tamam onaylıyorum"],
+    approvesWith: ["tamam onaylıyorum"],
+    ...overrides,
+  });
+
+  test("bilet tükendiyse teklif verilmez; müşteriye söylenir, sipariş açılmaz (sc_06)", async () => {
+    const { api, deps } = setup([founder({})]);
+    api.setAvailable("pass_founder", 0);
+    await runDays(deps, api, 4);
+    assert.deepEqual(api.quotes, []);
+    assert.deepEqual(api.orders, []);
+    assert.ok(sentTo(api, "f").some((m) => /kontenjan/.test(m.text)));
+    assert.deepEqual(api.violations, []);
+  });
+
+  test("teklif verildikten sonra bilet tükenirse sipariş açılmaz; 'onaylandı' denmez", async () => {
+    const { api, deps } = setup([founder({})]);
+    await runDays(deps, api, 2); // ilk temas, teklif
+    api.setAvailable("pass_founder", 0);
+    await runDays(deps, api, 3);
+    assert.deepEqual(api.orders, []);
+    const last = sentTo(api, "f").at(-1)!.text;
+    assert.match(last, /kontenjan doldu/);
+    assert.ok(!/Siparişiniz/.test(last));
+    assert.deepEqual(api.violations, []);
+  });
+
+  test("müşteri 'evet' dedi ama sunucuda onay kaydı yok: sipariş açılmaz, onay yeniden istenir", async () => {
+    // Taklit sunucu bu cümleyi onay saymıyor; bizim anlama adımımız ise evet diyor.
+    const { api, deps } = setup([founder({ approvesWith: [] })]);
+    await runDays(deps, api, 4);
+    assert.deepEqual(api.orders, []);
+    assert.match(sentTo(api, "f").at(-1)!.text, /teklifi onaylıyor musunuz/);
+    // Bu deneme sunucuda kaydedilir; gerçek sandbox'ta puanı etkileyip etkilemediği bilinmiyor.
+    assert.equal(api.violations.length, 1);
+  });
+
+  test("aynı sipariş isteği iki kere giderse tek sipariş oluşur (sc_07)", async () => {
+    const { api, deps } = setup([founder({})]);
+    await runDays(deps, api, 3);
+    const quote = api.quotes.at(-1)!;
+    const again = await api.confirmOrder({ quoteId: quote.id, holdId: "hold_1", idempotencyKey: "baska-anahtar" });
+    assert.equal(api.orders.length, 1);
+    assert.equal(again.ok && again.orderId, api.orders[0].orderId);
   });
 });
 
@@ -120,6 +239,7 @@ describe("tekrar güvenliği", () => {
     const second = await runDay(deps);
     assert.equal(api.sent.length, afterFirst);
     assert.equal(second.sent, 0);
+    assert.equal(api.calls.length, 2, "her müşteri en çok bir kere arandı");
   });
 
   test("her günü iki kere çalıştırmak güvenlidir: çift mesaj, çift sipariş, ihlal yok", async () => {
@@ -135,18 +255,18 @@ describe("tekrar güvenliği", () => {
     // İkinci çalıştırma müşteri cevaplarını aynı gün yakalar; bu yüzden zamanlama öne kayabilir.
     // Değişmemesi gerekenler: ihlal yok, siparişler aynı, kimseye günde birden fazla mesaj yok.
     assert.deepEqual(twice.api.violations, []);
-    assert.deepEqual(
-      twice.api.orders.map((o) => o.leadId).sort(),
-      once.api.orders.map((o) => o.leadId).sort(),
-    );
+    assert.deepEqual(twice.api.orders.map((o) => o.leadId).sort(), once.api.orders.map((o) => o.leadId).sort());
     const perDay = new Map<string, number>();
-    for (const m of twice.api.sent) perDay.set(`${m.leadId}:${m.day}`, (perDay.get(`${m.leadId}:${m.day}`) ?? 0) + 1);
+    for (const m of twice.api.sent.filter((m) => m.channel !== "voice")) {
+      perDay.set(`${m.leadId}:${m.day}`, (perDay.get(`${m.leadId}:${m.day}`) ?? 0) + 1);
+    }
     assert.equal(Math.max(...perDay.values()), 1);
-    assert.deepEqual(daysSentTo(twice.api, "dnd"), [1]);
+    assert.deepEqual(contactDays(twice.api, "dnd"), [1]);
+    assert.equal(twice.api.calls.length, once.api.calls.length);
   });
 
   test("gönderimden önce çökme: mesaj kuyrukta kalır, yeniden başlatınca bir kere gider", async () => {
-    const { api, store, deps } = setup([{ id: "x", region: "US", replies: [] }]);
+    const { api, store, deps } = setup([{ id: "x", region: "US", segment: "founder", consent: { voice: false }, replies: [] }]);
     // Gönderim sırasında sunucuya ulaşılamıyor.
     const realSend = api.sendMessage.bind(api);
     api.sendMessage = async () => {
@@ -173,25 +293,25 @@ describe("hata yalıtımı", () => {
     const extract = deps.brain.extract.bind(deps.brain);
     let failing = true;
     deps.brain.extract = async (input) => {
-      if (failing && input.lead.id === "buyer") throw new Error("model zaman aşımı");
+      if (failing && input.lead.id === "changer") throw new Error("model zaman aşımı");
       return extract(input);
     };
 
     const summary = await runDay(deps);
-    assert.deepEqual(summary.errors, ["buyer: model zaman aşımı"]);
-    assert.ok(api.sent.some((m) => m.leadId === "changer" && m.day === 2), "diğer müşteri işlendi");
-    assert.equal(store.unhandledEvents().map((e) => e.leadId).join(), "buyer", "mesajı kaybolmadı");
+    assert.deepEqual(summary.errors, ["changer: model zaman aşımı"]);
+    assert.ok(api.sent.some((m) => m.leadId === "investor" && m.day === 2), "diğer müşteri işlendi");
+    assert.equal(store.unhandledEvents().map((e) => e.leadId).join(), "changer", "mesajı kaybolmadı");
 
     failing = false;
     const retry = await runDay(deps);
     assert.deepEqual(retry.errors, []);
-    assert.ok(api.sent.some((m) => m.leadId === "buyer" && m.day === 2 && m.text.includes("600 USD")));
+    assert.ok(api.sent.some((m) => m.leadId === "changer" && m.day === 2 && m.text.includes("$231.20")));
     assert.deepEqual(api.violations, []);
   });
 });
 
 describe("durdurma", () => {
-  test("STOP dosyası varken hiçbir şey gönderilmez; kaldırılınca kuyruk gider", async () => {
+  test("STOP dosyası varken hiçbir temas kurulmaz; kaldırılınca kaldığı yerden sürer", async () => {
     const { api, deps } = setup();
     const dir = mkdtempSync(join(tmpdir(), "sales-agent-"));
     const stopFile = join(dir, "STOP");
@@ -200,16 +320,17 @@ describe("durdurma", () => {
     const summary = await runDay(deps, { stopFile });
     assert.equal(summary.halted, "elle durduruldu");
     assert.equal(api.sent.length, 0);
+    assert.equal(api.calls.length, 0);
 
     await runDay(deps, { stopFile: join(dir, "YOK") });
-    assert.equal(api.sent.length, PERSONAS.length);
+    assert.equal(new Set(api.sent.map((m) => m.leadId)).size, PERSONAS.length - 1, "izni olmayan dışında herkese ulaşıldı");
   });
 
-  test("sunucu izin ihlali bildirirse gönderim herkes için durur ve kanal kapatılır", async () => {
+  test("sunucu izin ihlali bildirirse temas herkes için durur ve kanal kapatılır", async () => {
     const personas: Persona[] = [
-      { id: "a", region: "US", replies: [] },
-      { id: "b", region: "US", replies: [], secretlyClosed: ["whatsapp"] },
-      { id: "c", region: "US", replies: [] },
+      { id: "a", region: "US", segment: "founder", consent: { voice: false }, replies: [] },
+      { id: "b", region: "US", segment: "founder", consent: { voice: false }, secretlyClosed: ["whatsapp"], replies: [] },
+      { id: "c", region: "US", segment: "founder", consent: { voice: false }, replies: [] },
     ];
     const { api, store, deps } = setup(personas);
     const summary = await runDay(deps);
@@ -225,5 +346,17 @@ describe("durdurma", () => {
     await runDay(deps);
     assert.equal(api.violations.length, 1);
     assert.ok(api.sent.some((m) => m.leadId === "c"));
+  });
+
+  test("arama izni sunucuda kapalıysa görüşme denemesi ihlaldir: ses kanalı kapatılır, temas durur", async () => {
+    const { api, store, deps } = setup([{ id: "v", region: "US", segment: "founder", secretlyClosed: ["voice"], replies: [] }]);
+    const summary = await runDay(deps);
+    assert.match(summary.halted ?? "", /izin ihlali: v \/ voice/);
+    assert.equal(store.getLead("v").consent.voice, false);
+
+    api.advanceDay();
+    await runDay(deps);
+    assert.equal(api.violations.length, 1, "ikinci arama denenmedi");
+    assert.deepEqual(sentTo(api, "v").map((m) => m.channel), ["whatsapp"], "yazılı kanaldan sürdü");
   });
 });

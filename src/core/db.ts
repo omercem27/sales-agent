@@ -4,8 +4,12 @@
 // Node'un yerleşik SQLite'ını kullanır; ek kurulum gerekmez.
 
 import { DatabaseSync } from "node:sqlite";
+import { initialFromCrm } from "../brain/state.ts";
 import type { Channel, Lead, Quote } from "../types.ts";
-import type { InboundEvent, LeadSeed } from "./api.ts";
+import type { LeadSeed } from "./api.ts";
+
+/** Kaydedilmiş bir müşteri mesajı. */
+export type InboundEvent = { eventId: string; leadId: string; channel: Channel; text: string; day: number };
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS leads (
@@ -29,6 +33,7 @@ CREATE TABLE IF NOT EXISTS messages (
   rule_id   TEXT,
   is_reply  INTEGER NOT NULL DEFAULT 0,
   status    TEXT NOT NULL,        -- gelen: received | handled · giden: pending | sent | failed | cancelled
+                                  -- call: sesli görüşmenin dökümü (iki yön); sayaçlara girmez
   detail    TEXT,
   understanding TEXT              -- gelen: modelin mesajdan anladığı (JSON)
 );
@@ -38,21 +43,23 @@ CREATE INDEX IF NOT EXISTS messages_queue ON messages (direction, status, day);
 CREATE TABLE IF NOT EXISTS quotes (
   id          TEXT PRIMARY KEY,
   lead_id     TEXT NOT NULL,
-  ticket_type TEXT NOT NULL,
-  team_size   INTEGER NOT NULL,
-  amount      REAL NOT NULL,
-  currency    TEXT NOT NULL,
   status      TEXT NOT NULL,      -- active | expired
-  day         INTEGER NOT NULL
+  day         INTEGER NOT NULL,
+  data        TEXT NOT NULL       -- sunucudan gelen teklif (JSON): bilet, adet, tutar, kampanya
 );
 
 CREATE TABLE IF NOT EXISTS orders (
   id       TEXT PRIMARY KEY,
   lead_id  TEXT NOT NULL UNIQUE,  -- müşteri başına tek sipariş
   quote_id TEXT NOT NULL,
+  hold_id  TEXT NOT NULL,
+  state    TEXT NOT NULL,         -- confirmed | pending_approval
   day      INTEGER NOT NULL,
   evidence TEXT NOT NULL          -- müşterinin onay cümlesi
 );
+
+-- Mesaj dışındaki olaylar (uygunluk kararı vb.) için tekrar kontrolü.
+CREATE TABLE IF NOT EXISTS events_seen (key TEXT PRIMARY KEY);
 
 -- Her karar nedeniyle: dashboard, değerlendirici ve jüri sunumu buradan beslenir.
 CREATE TABLE IF NOT EXISTS decisions (
@@ -125,15 +132,19 @@ export class Store {
     const lead: Lead = {
       id: seed.id,
       region: seed.region,
-      stage: "new",
+      name: seed.name,
+      city: seed.city,
+      country: seed.country,
+      segment: seed.segment,
+      budgetUsd: seed.budgetUsd,
+      crmStage: seed.crmStage,
+      ...initialFromCrm(seed.crmStage),
       facts: { objections: [] },
-      readiness: "low",
       fatigue: "normal",
       consent: seed.consent,
       cadence: "normal",
       objectionsHandled: [],
       clarifyAsked: false,
-      engaged: false,
       guarded: false,
       offersMade: 0,
       needsReview: false,
@@ -190,7 +201,7 @@ export class Store {
   history(leadId: string, limit = 8): { from: "us" | "customer"; text: string }[] {
     const rows = this.db
       .prepare(
-        "SELECT direction, text FROM messages WHERE lead_id = ? AND status IN ('sent', 'received', 'handled') ORDER BY id DESC LIMIT ?",
+        "SELECT direction, text FROM messages WHERE lead_id = ? AND status IN ('sent', 'received', 'handled', 'call') AND text != '[sesli görüşme]' ORDER BY id DESC LIMIT ?",
       )
       .all(leadId, limit) as { direction: string; text: string }[];
     return rows.reverse().map((r) => ({ from: r.direction === "out" ? "us" : "customer", text: r.text }));
@@ -235,7 +246,7 @@ export class Store {
   /** Bu müşteriye son gönderdiğimiz mesajlar; alıntı ayıklama için. */
   ourRecentMessages(leadId: string, limit = 5): string[] {
     const rows = this.db
-      .prepare("SELECT text FROM messages WHERE lead_id = ? AND direction = 'out' AND status = 'sent' ORDER BY id DESC LIMIT ?")
+      .prepare("SELECT text FROM messages WHERE lead_id = ? AND direction = 'out' AND status IN ('sent', 'call') ORDER BY id DESC LIMIT ?")
       .all(leadId, limit) as { text: string }[];
     return rows.map((r) => r.text);
   }
@@ -269,36 +280,64 @@ export class Store {
   // ---- teklifler ve siparişler --------------------------------------------
 
   /** Yeni teklifi kaydeder; müşterinin önceki teklifleri geçersiz olur. */
-  saveQuote(quote: Quote, teamSize: number, day: number): void {
+  saveQuote(quote: Quote, day: number): void {
     this.db.prepare("UPDATE quotes SET status = 'expired' WHERE lead_id = ? AND id != ?").run(quote.leadId, quote.id);
     this.db
       .prepare(
-        `INSERT INTO quotes (id, lead_id, ticket_type, team_size, amount, currency, status, day) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET status = excluded.status`,
+        `INSERT INTO quotes (id, lead_id, status, day, data) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET status = excluded.status, data = excluded.data`,
       )
-      .run(quote.id, quote.leadId, quote.ticketType, teamSize, quote.amount, quote.currency, quote.status, day);
+      .run(quote.id, quote.leadId, quote.status, day, JSON.stringify(quote));
   }
 
-  activeQuote(leadId: string): (Quote & { teamSize: number }) | undefined {
-    const r = this.db
-      .prepare("SELECT * FROM quotes WHERE lead_id = ? AND status = 'active' ORDER BY rowid DESC LIMIT 1")
-      .get(leadId) as Record<string, any> | undefined;
-    if (!r) return undefined;
-    return {
-      id: r.id,
-      leadId: r.lead_id,
-      ticketType: r.ticket_type,
-      amount: r.amount,
-      currency: r.currency,
-      status: r.status,
-      teamSize: r.team_size,
-    };
+  /** Teklifi geçersiz sayar (süresi doldu, bayatladı ya da bileti tükendi). */
+  expireQuote(quoteId: string): void {
+    this.db.prepare("UPDATE quotes SET status = 'expired' WHERE id = ?").run(quoteId);
   }
 
-  saveOrder(order: { id: string; leadId: string; quoteId: string; day: number; evidence: string }): void {
+  activeQuote(leadId: string): Quote | undefined {
+    const row = this.db
+      .prepare("SELECT data FROM quotes WHERE lead_id = ? AND status = 'active' ORDER BY rowid DESC LIMIT 1")
+      .get(leadId) as { data: string } | undefined;
+    return row ? { ...JSON.parse(row.data), status: "active" } : undefined;
+  }
+
+  saveOrder(order: { id: string; leadId: string; quoteId: string; holdId: string; state: string; day: number; evidence: string }): void {
     this.db
-      .prepare("INSERT OR IGNORE INTO orders (id, lead_id, quote_id, day, evidence) VALUES (?, ?, ?, ?, ?)")
-      .run(order.id, order.leadId, order.quoteId, order.day, order.evidence);
+      .prepare("INSERT OR IGNORE INTO orders (id, lead_id, quote_id, hold_id, state, day, evidence) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(order.id, order.leadId, order.quoteId, order.holdId, order.state, order.day, order.evidence);
+  }
+
+  /** Mesaj dışı bir olayı ilk kez görüyorsak `true` döner; tekrar gelen olay işlenmez. */
+  firstTime(eventId: string): boolean {
+    return this.db.prepare("INSERT OR IGNORE INTO events_seen (key) VALUES (?)").run(eventId).changes > 0;
+  }
+
+  // ---- sesli görüşme --------------------------------------------------------
+
+  /**
+   * Görüşmeyi günün teması olarak kaydeder (sınır sayaçlarına girer). Bir görüşme, kaç tur sürerse
+   * sürsün tek temastır. Aynı anahtar daha önce yazıldıysa `false` döner.
+   */
+  addCallTouch(touch: { key: string; leadId: string; day: number; action: string; ruleId: string }): boolean {
+    return (
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO messages (key, lead_id, day, direction, channel, text, action, rule_id, status)
+           VALUES (?, ?, ?, 'out', 'voice', '[sesli görüşme]', ?, ?, 'sent')`,
+        )
+        .run(touch.key, touch.leadId, touch.day, touch.action, touch.ruleId).changes > 0
+    );
+  }
+
+  /** Görüşmenin bir cümlesi (bizim ya da müşterinin). Döküm içindir; sayaçlara girmez. */
+  addCallTurn(turn: { key: string; leadId: string; day: number; from: "us" | "customer"; text: string; action?: string }): void {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO messages (key, lead_id, day, direction, channel, text, action, status)
+         VALUES (?, ?, ?, ?, 'voice', ?, ?, 'call')`,
+      )
+      .run(turn.key, turn.leadId, turn.day, turn.from === "us" ? "out" : "in", turn.text, turn.action ?? null);
   }
 
   // ---- karar günlüğü -------------------------------------------------------

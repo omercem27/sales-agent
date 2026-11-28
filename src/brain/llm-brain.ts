@@ -11,54 +11,85 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Llm, MODELS } from "../core/llm.ts";
 import type { Lead, Quote, Understanding } from "../types.ts";
-import { type Brain, type ComposeInput, type ExtractInput, NEUTRAL_UNDERSTANDING } from "./brain.ts";
+import { type Brain, type ComposeInput, type ExtractInput, NEUTRAL_UNDERSTANDING, templateFor } from "./brain.ts";
+import type { Campaign, Tier } from "./catalog.ts";
 import { ComposeSchema, sanitize, UnderstandingSchema, YesCheckSchema } from "./schema.ts";
-import { safeTemplate } from "./templates.ts";
-import type { TicketType } from "./ticket.ts";
+import { segmentOf } from "./state.ts";
+import { formatUsd } from "./templates.ts";
 
 const PROMPT_DIR = join(import.meta.dirname, "..", "..", "prompts");
 const load = (name: string) => readFileSync(join(PROMPT_DIR, name), "utf8").trim();
 
-const DAY_NAMES: Record<string, string> = {
-  mon: "pazartesi",
-  tue: "salı",
-  wed: "çarşamba",
-  thu: "perşembe",
-  fri: "cuma",
-  sat: "cumartesi",
-  sun: "pazar",
+/** Etkinlik hakkında müşteriye söylenebilecek her şey. Kaynağı sandbox'ın bilgi bankasıdır. */
+export type EventKnowledge = {
+  name: string;
+  dates: string;
+  city: string;
+  venue: string;
+  languages: string[];
+  themes: string[];
+  notIncluded: string[];
+  notGuaranteed: string[];
+  applicationOnly: string[];
+  refund?: string;
+  /** Sandbox'ın sık sorulan soruları; cevaplar buradan verilir. */
+  faq?: { question: string; answer: string }[];
 };
 
+const SEGMENT_NAMES: Record<string, string> = { founder: "kurucu", investor: "yatırımcı", operator: "profesyonel", student: "öğrenci" };
+
 function describeLead(lead: Lead): string {
-  const f = lead.facts;
+  const segment = segmentOf(lead);
   const lines = [
-    `Gelebileceği günler: ${f.availableDays?.map((d) => DAY_NAMES[d]).join(", ") ?? "bilinmiyor"}`,
-    `Kişi sayısı: ${f.teamSize ?? "bilinmiyor"}`,
-    f.wantsBooth !== undefined ? `Stand: ${f.wantsBooth ? "istiyor" : "istemiyor"}` : "",
-    f.needs?.length ? `Aradığı: ${f.needs.join(", ")}` : "",
+    lead.name ? `Adı: ${lead.name}` : "",
+    lead.city || lead.country ? `Yaşadığı yer: ${[lead.city, lead.country].filter(Boolean).join(", ")}` : "",
+    `Tipi: ${segment ? SEGMENT_NAMES[segment] : "bilinmiyor"}`,
+    `İstediği bilet adedi: ${lead.facts.teamSize ?? "söylemedi (1 sayılır)"}`,
+    lead.facts.budgetUsd ?? lead.budgetUsd ? `Bütçesi: ${formatUsd((lead.facts.budgetUsd ?? lead.budgetUsd)!)}` : "",
+    lead.facts.needs?.length ? `Aradığı: ${lead.facts.needs.join(", ")}` : "",
     lead.guarded ? "Kendi işi hakkında bilgi vermek istemiyor." : "",
   ];
   return lines.filter(Boolean).join("\n");
 }
 
-function describeQuote(quote: (Quote & { teamSize?: number }) | undefined): string {
+function describeQuote(quote: Quote | undefined): string {
   if (!quote) return "yok";
-  const people = quote.teamSize ? `, ${quote.teamSize} kişi` : "";
-  return `geçerli: ${quote.ticketType} bileti${people}, ${quote.amount} ${quote.currency}`;
+  const campaign =
+    quote.campaignCode && quote.baseAmount !== undefined
+      ? `; ${quote.campaignCode} kampanyasıyla (liste fiyatı ${formatUsd(quote.baseAmount)})`
+      : "; kampanya yok";
+  return `geçerli: ${quote.quantity ?? 1} adet ${quote.tierName ?? quote.ticketType}, ${formatUsd(quote.amount)}${campaign}`;
 }
 
 /** Modelin etkinlik hakkında söyleyebileceği her şey. Burada olmayan bilgi müşteriye söylenmez. */
-export function describeKnownFacts(catalog: TicketType[]): string {
-  const tickets = catalog
-    .map((t) => `- ${t.id}: ${t.days.map((d) => DAY_NAMES[d]).join(", ")}${t.booth ? "; stand hakkı içerir" : ""}`)
+export function describeKnownFacts(event: EventKnowledge, tiers: Tier[], campaigns: Campaign[]): string {
+  const tierLines = tiers
+    .map((t) => `- ${t.name} (${SEGMENT_NAMES[t.segment]} için): liste fiyatı ${formatUsd(t.priceUsd)}${t.requiresApproval ? "; organizatör onayı gerektirir" : ""}`)
     .join("\n");
+  const campaignLines = campaigns
+    .map((c) => {
+      const what = c.kind === "percent" ? `%${c.value} indirim` : `${formatUsd(c.value)} indirim`;
+      const who = c.residentCountry ? `yalnızca ${c.residentCountry} sakinleri` : "yaşadığı yerden bağımsız";
+      const which = tiers.filter((t) => c.tierIds.includes(t.id)).map((t) => t.name).join(", ");
+      return `- ${c.code}: ${which} için ${what}; ${who}; ${c.validFrom} – ${c.validTo}`;
+    })
+    .join("\n");
+  const faq = (event.faq ?? []).map((f) => `- ${f.question} ${f.answer}`).join("\n");
+
   return [
-    "Global Connect, İstanbul'da düzenlenen bir startup etkinliğidir. Hedef kitlesi dünyadaki Türk girişimcilerdir.",
-    "Etkinlik ücretlidir. Fiyatı sistem verir; teklif verilmeden tutar söylenmez.",
-    "Yatırımcı eşleşmesi bir başvurudur; sonucu garanti edilmez.",
-    `Bilet tipleri ve kapsadıkları günler:\n${tickets}`,
-    "Etkinlik hakkında bunların dışında bilgi yok: tarih, yer, program, konuşmacılar bilinmiyor.",
-  ].join("\n");
+    `${event.name}: ${event.dates}, ${event.city}. Mekân: ${event.venue}. Diller: ${event.languages.join(", ")}.`,
+    `Temalar: ${event.themes.join(", ")}.`,
+    `Biletler (bilet, müşterinin tipine göre seçilir):\n${tierLines}`,
+    `Kampanyalar (birleştirilemez; geçerli tutarı yalnızca sunucunun teklifi belirler):\n${campaignLines || "- yok"}`,
+    `Bilete dahil OLMAYANLAR: ${event.notIncluded.join(", ")}.`,
+    `Vaat EDİLEMEYENLER: ${event.notGuaranteed.join("; ")}.`,
+    `Yalnızca BAŞVURU olanlar (sonucu organizatör belirler): ${event.applicationOnly.join(", ")}.`,
+    event.refund ? `İade: ${event.refund}.` : "",
+    faq ? `Sık sorulanlar:\n${faq}` : "",
+    "Etkinlik hakkında bunların dışında bilgi yok.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 const block = (tag: string, body: string) => `<${tag}>\n${body}\n</${tag}>`;
@@ -74,9 +105,9 @@ export class LlmBrain implements Brain {
   private readonly llm: Llm;
   private readonly knownFacts: string;
 
-  constructor(llm: Llm, catalog: TicketType[]) {
+  constructor(llm: Llm, knowledge: { event: EventKnowledge; tiers: Tier[]; campaigns: Campaign[] }) {
     this.llm = llm;
-    this.knownFacts = describeKnownFacts(catalog);
+    this.knownFacts = describeKnownFacts(knowledge.event, knowledge.tiers, knowledge.campaigns);
     this.version = createHash("sha256").update(Object.values(this.prompts).join("\n")).digest("hex").slice(0, 8);
   }
 
@@ -100,6 +131,12 @@ export class LlmBrain implements Brain {
 
   async compose(input: ComposeInput): Promise<string> {
     const history = input.history.map((m) => `${m.from === "us" ? "Biz" : "Müşteri"}: ${m.text}`).join("\n");
+    const order =
+      input.orderState === "pending_approval"
+        ? "onay bekliyor: sipariş alındı ama organizatör onayı gelmeden kesinleşmedi"
+        : input.orderState === "confirmed"
+          ? "kaydedildi; ödeme alınmadı"
+          : "";
     const result = await this.llm.structured({
       kind: "compose",
       model: MODELS.compose,
@@ -110,6 +147,8 @@ export class LlmBrain implements Brain {
         block("kanal", input.channel),
         block("dil", input.language),
         block("teklif", describeQuote(input.quote)),
+        order ? block("siparis_durumu", order) : "",
+        block("durum", input.situation.length ? input.situation.map((s) => `- ${s}`).join("\n") : "(yok)"),
         block("musteri_hakkinda_bildiklerimiz", describeLead(input.lead)),
         block("yanitlanacak_sorular", input.mustAnswer.length ? input.mustAnswer.map((q) => `- ${q}`).join("\n") : "(yok)"),
         block("konusma", history || "(henüz konuşma yok)"),
@@ -122,8 +161,7 @@ export class LlmBrain implements Brain {
       schema: ComposeSchema,
       effort: "medium",
     });
-    const text = result?.text.trim();
-    return text || safeTemplate({ action: input.action, language: input.language, facts: input.lead.facts, quote: input.quote });
+    return result?.text.trim() || templateFor(input);
   }
 
   async verifyYes(input: { text: string; quote: Quote }): Promise<boolean> {

@@ -1,57 +1,107 @@
-// Organizatör API'sinin BİZİM ihtiyacımıza göre tanımlanmış arayüzü.
-// Sistemin geri kalanı yalnızca bu arayüzü bilir. Gerçek API dokümanı gelince bu arayüzü
-// uygulayan tek bir dosya yazılır (http-api.ts); şimdilik taklidi var (fake-api.ts).
+// Organizatörün sandbox'ının, işleme hattının ihtiyacına göre tanımlanmış arayüzü.
+// Hat yalnızca bu arayüzü bilir. İki uygulaması var:
+//   - real-api.ts: gerçek sandbox (sandbox-client.ts üzerinden HTTP)
+//   - fake-api.ts: aynı kuralları taklit eden test ortamı
 //
-// Endpoint eşlemesi brief'e göre tahmindir:
-//   pollEvents → /events        sendMessage → /messages (ve sesli için /simulations)
-//   requestQuote → /quotes      confirmOrder → /orders/confirm      updateLead → /leads
+// Akış SANDBOX.md'de: teklif → koltuk ayırma (hold) → sunucuda kayıtlı müşteri onayı → sipariş.
+// Sunucunun reddettiği her şey istisna olarak değil, `ok: false` + kod olarak döner; hat buna göre davranır.
 
-import type { TicketType } from "../brain/ticket.ts";
-import type { Channel, Lead, Quote } from "../types.ts";
+import type { Campaign, Tier } from "../brain/catalog.ts";
+import type { Channel, Lead, Quote, Segment } from "../types.ts";
 
-/** API'nin bize verdiği müşteri tohumu. */
+export type MessageChannel = "whatsapp" | "email";
+
+/** API'nin bize verdiği müşteri kaydı. */
 export type LeadSeed = {
   id: string;
   region: Lead["region"];
+  name?: string;
+  city?: string;
+  /** İki harfli ülke kodu. */
+  country?: string;
+  segment?: Segment;
+  budgetUsd?: number;
+  crmStage?: string;
   consent: Record<Channel, boolean>;
-  /** Persona verisi; alanları doküman gelince netleşecek. */
   profile: Record<string, unknown>;
 };
 
-export type InboundEvent = {
-  /** Tekrar kontrolü için: aynı olay iki kere gelirse bir kere işlenir. */
-  eventId: string;
-  leadId: string;
-  channel: Channel;
-  text: string;
-  day: number;
-};
+export type ApiEvent =
+  /** Müşteri WhatsApp ya da e-postadan cevap yazdı. */
+  | { kind: "message"; eventId: string; leadId: string; channel: MessageChannel; text: string }
+  /** Organizatör, onay gerektiren bilet için uygunluk kararını verdi. */
+  | { kind: "eligibility"; eventId: string; leadId: string; tierId: string; approved: boolean }
+  /** Bizi ilgilendirmeyen ya da henüz tanımadığımız olay; kaydedilir, işlenmez. */
+  | { kind: "other"; eventId: string; type: string; leadId?: string };
 
-export type SendResult = { ok: true } | { ok: false; status: number; reason: string };
+export type Failure = { ok: false; code: string; reason: string };
+export type SendResult = { ok: true } | Failure;
+export type QuoteResult = { ok: true; quote: Quote } | Failure;
+export type HoldResult = { ok: true; holdId: string; expiresAt?: string } | Failure;
+/** pending_approval: onay gerektiren bilette sipariş açıldı ama organizatör onayı bekliyor. */
+export type OrderResult = { ok: true; orderId: string; state: "confirmed" | "pending_approval" } | Failure;
+export type CallStart = { ok: true; callId: string; customerText?: string } | Failure;
+export type CallTurn = { ok: true; customerText?: string; ended: boolean } | Failure;
+
+export type CallDisposition = "follow_up_requested" | "completed" | "not_interested" | "callback_requested";
+
+/** Sunucunun izin ihlali olarak kaydettiği kodlar. Bunlar görüldüğünde gönderim herkes için durur. */
+export const CONSENT_CODES = ["OPTED_OUT", "CHANNEL_CONSENT_REQUIRED"];
 
 export interface SalesApi {
-  /** Sunucunun gün sayacı (1'den başlar). Kendi saatimize güvenmeyiz. */
+  /** Çalışmanın saati. Kampanya geçerliliği ve gün sayacı buna göre hesaplanır; kendi saatimize güvenmeyiz. */
+  now(): Promise<Date>;
+  /** Yarışma günü (1'den başlar; bir saat bir gün). */
   currentDay(): Promise<number>;
+
   listLeads(): Promise<LeadSeed[]>;
-  catalog(): Promise<TicketType[]>;
-  pollEvents(cursor?: string): Promise<{ events: InboundEvent[]; cursor: string }>;
+  tiers(): Promise<Tier[]>;
+  campaigns(): Promise<Campaign[]>;
+  pollEvents(cursor?: string): Promise<{ events: ApiEvent[]; cursor: string }>;
+
   sendMessage(input: {
     leadId: string;
-    channel: Channel;
+    channel: MessageChannel;
     text: string;
+    subject?: string;
     idempotencyKey: string;
   }): Promise<SendResult>;
-  /** Fiyatı sunucu verir; biz hesaplamayız. */
+
+  /** Fiyatı sunucu verir. Kampanyalar birleşmez: en çok bir kod. */
   requestQuote(input: {
     leadId: string;
-    ticketType: string;
-    teamSize: number;
+    tierId: string;
+    quantity: number;
+    campaignCode?: string;
     idempotencyKey: string;
-  }): Promise<Quote>;
-  confirmOrder(input: {
+  }): Promise<QuoteResult>;
+  /** 15 dakikalık koltuk ayırma. */
+  holdTicket(input: { quoteId: string; idempotencyKey: string }): Promise<HoldResult>;
+  /** Sunucuda müşteri onayı kayıtlı değilse GUEST_CONFIRMATION_MISSING döner. */
+  confirmOrder(input: { quoteId: string; holdId: string; idempotencyKey: string }): Promise<OrderResult>;
+  /** Student ve Investor Pass için organizatör onayı ister; karar olay olarak gelir. */
+  requestEligibility(input: { leadId: string; tierId: string; idempotencyKey: string }): Promise<{ ok: true } | Failure>;
+
+  /** CRM kaydı. `stage` yalnızca ileri gider; "booked" sunucu tarafından konur. */
+  updateLead(input: {
     leadId: string;
-    quoteId: string;
+    stage?: string;
+    keyObjection?: string;
+    budgetUsd?: number;
+    preferredLanguage?: string;
+    nextAction?: string;
+    notes?: string;
     idempotencyKey: string;
-  }): Promise<{ ok: true; orderId: string } | { ok: false; status: number; reason: string }>;
-  updateLead(input: { leadId: string; status: string; note: string; idempotencyKey: string }): Promise<void>;
+  }): Promise<void>;
+  logActivity(input: {
+    leadId: string;
+    type: "call_summary" | "follow_up_task" | "touchpoint";
+    summary: string;
+    idempotencyKey: string;
+  }): Promise<void>;
+
+  /** Sesli oturum (yazıyla). Her cümlemize müşterinin cevabı aynı çağrıda döner. */
+  startCall(input: { leadId: string; idempotencyKey: string }): Promise<CallStart>;
+  say(input: { callId: string; text: string; idempotencyKey: string }): Promise<CallTurn>;
+  endCall(input: { callId: string; disposition: CallDisposition; idempotencyKey: string }): Promise<void>;
 }

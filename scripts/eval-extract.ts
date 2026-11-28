@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { parse } from "yaml";
 import { type ExtractCase, scoreCase } from "../eval/score.ts";
 import { LlmBrain } from "../src/brain/llm-brain.ts";
-import { FAKE_CATALOG } from "../src/core/fake-api.ts";
+import { SEED_CAMPAIGNS, SEED_EVENT, SEED_TIERS } from "../eval/seed.ts";
 import { Llm, type LlmUsage, MODELS } from "../src/core/llm.ts";
 import { stripQuoted } from "../src/guard/index.ts";
 import type { Lead, Quote } from "../src/types.ts";
@@ -29,7 +29,11 @@ const { cases } = parse(readFileSync(join(root, "eval", "extract-cases.yaml"), "
 const selected = only ? cases.filter((c) => c.id === only) : cases;
 
 const usage: LlmUsage[] = [];
-const brain = new LlmBrain(new Llm({ concurrency: 4, onUsage: (u) => usage.push(u) }), FAKE_CATALOG);
+const brain = new LlmBrain(new Llm({ concurrency: 4, onUsage: (u) => usage.push(u) }), {
+  event: SEED_EVENT,
+  tiers: SEED_TIERS,
+  campaigns: SEED_CAMPAIGNS,
+});
 
 const lead: Lead = {
   id: "eval",
@@ -49,7 +53,18 @@ const lead: Lead = {
   variants: {},
 };
 // Örneklerde teklifin ayrıntısı yok; "geçerli bir teklif var" bilgisini taşıyan bir yer tutucu.
-const quote: Quote = { id: "q", leadId: "eval", ticketType: "week", amount: 500, currency: "USD", status: "active" };
+const quote: Quote = {
+  id: "q",
+  leadId: "eval",
+  ticketType: "pass_founder",
+  tierName: "Founder Pass",
+  quantity: 1,
+  amount: 231.2,
+  baseAmount: 289,
+  campaignCode: "EARLY20",
+  currency: "USD",
+  status: "active",
+};
 
 console.log(`Model: ${MODELS.extract} · prompt sürümü ${brain.version} · ${selected.length} örnek\n`);
 

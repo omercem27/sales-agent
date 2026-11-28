@@ -19,7 +19,11 @@ export type ComposeInput = {
   channel: Channel;
   language: Understanding["language"];
   lead: Lead;
-  quote?: Quote & { teamSize?: number };
+  quote?: Quote;
+  /** Sipariş açıldıysa durumu. "pending_approval" ise müşteriye "onaylandı" denmez. */
+  orderState?: "confirmed" | "pending_approval";
+  /** Mesajın mutlaka iletmesi gereken durum cümleleri (bilet tükendi, uygunluk başvurusu iletildi ...). */
+  situation: string[];
   /** Mesajda mutlaka yanıtlanacak müşteri soruları. */
   mustAnswer: string[];
   /** Son konuşma, eskiden yeniye. */
@@ -33,6 +37,19 @@ export interface Brain {
   compose(input: ComposeInput): Promise<string>;
   /** Sipariş öncesi dar kontrol: müşteri bu teklifi açıkça kabul etti mi? */
   verifyYes(input: { text: string; quote: Quote }): Promise<boolean>;
+}
+
+/** Yazma girdisinin güvenli şablonu. */
+export function templateFor(input: ComposeInput): string {
+  return safeTemplate({
+    action: input.action,
+    language: input.language,
+    channel: input.channel,
+    name: input.lead.name,
+    quote: input.quote,
+    orderState: input.orderState,
+    situation: input.situation,
+  });
 }
 
 /** Hiçbir sinyal taşımayan, anlaşılır bir mesajın anlamı. */
@@ -68,7 +85,7 @@ export class ScriptedBrain implements Brain {
   }
 
   async compose(input: ComposeInput): Promise<string> {
-    return safeTemplate({ action: input.action, language: input.language, facts: input.lead.facts, quote: input.quote });
+    return templateFor(input);
   }
 
   async verifyYes(): Promise<boolean> {

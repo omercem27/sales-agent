@@ -4,7 +4,7 @@
 //   - aşamayı ilerletir.
 // Hepsi saf fonksiyondur: kaydı değiştirmez, yenisini döndürür.
 
-import type { Channel, Condition, Facts, Lead, Request, Understanding } from "../types.ts";
+import type { Channel, Condition, Facts, Lead, Request, Segment, Understanding } from "../types.ts";
 import type { Policy, PolicyDecision, State } from "./policy.ts";
 
 // Listeden tabloya girecek tek değer. Sıra, yanlış karar vermenin maliyetine göredir:
@@ -28,9 +28,44 @@ export function primaryCondition(u: Pick<Understanding, "conditions">): Conditio
   return CONDITION_PRIORITY.find((c) => u.conditions.includes(c)) ?? "no_condition";
 }
 
-/** Bilet seçmeye yetecek bilgi var mı? Stand bilgisi zorunlu değildir; yoksa "hayır" sayılır. */
-export function factsComplete(facts: Facts): boolean {
-  return (facts.availableDays?.length ?? 0) > 0 && facts.teamSize !== undefined;
+/** Müşterinin tipi: kendi söylediği, CRM'deki kaydın önüne geçer. */
+export function segmentOf(lead: Pick<Lead, "segment" | "facts">): Segment | undefined {
+  return lead.facts.segment ?? lead.segment;
+}
+
+/** Kaç bilet istediği; söylemediyse 1. */
+export function quantityOf(lead: Pick<Lead, "facts">): number {
+  return lead.facts.teamSize ?? 1;
+}
+
+/**
+ * Bilet seçmeye yetecek bilgi var mı? Bilet müşterinin tipine göre seçilir; tip CRM'den ya da
+ * müşterinin sözünden gelir. Adet bilinmiyorsa 1 sayılır, ayrıca sorulmaz.
+ */
+export function factsComplete(lead: Pick<Lead, "segment" | "facts">): boolean {
+  return segmentOf(lead) !== undefined;
+}
+
+/**
+ * Müşteri bize sıfırdan gelmez: CRM'de bir aşaması vardır. Bizim başlangıç aşamamız ona göre konur.
+ * "Teklif gönderildi" aşamasındaki müşterinin bizde kayıtlı teklifi yoktur; teklif yeniden alınır.
+ */
+export function initialFromCrm(crmStage: string | undefined): Pick<Lead, "stage" | "engaged" | "readiness" | "orderId"> {
+  switch (crmStage) {
+    case "booked":
+      return { stage: "ordered", engaged: true, readiness: "high", orderId: "crm" };
+    case "not_interested":
+      return { stage: "lost", engaged: true, readiness: "low", orderId: undefined };
+    case "qualified":
+    case "proposal_sent":
+      return { stage: "discovered", engaged: true, readiness: "high", orderId: undefined };
+    case "interested":
+      return { stage: "contacted", engaged: true, readiness: "mid", orderId: undefined };
+    case "contacted":
+      return { stage: "contacted", engaged: false, readiness: "low", orderId: undefined };
+    default:
+      return { stage: "new", engaged: false, readiness: "low", orderId: undefined };
+  }
 }
 
 export type Context = {
@@ -84,7 +119,7 @@ export function buildState(lead: Lead, ctx: Context, understanding?: Understandi
     event: ctx.event,
     stage: lead.stage,
     quote: ctx.quote,
-    facts: factsComplete(lead.facts) ? "complete" : "incomplete",
+    facts: factsComplete(lead) ? "complete" : "incomplete",
     readiness: lead.readiness,
     fatigue: lead.fatigue,
     days_left: daysLeft(ctx),
@@ -101,18 +136,19 @@ export function buildState(lead: Lead, ctx: Context, understanding?: Understandi
  * Hazır olma puanı: teklif için doğru an mı?
  * İlk sürüm bilerek basittir ve tahmindir; değerlendirici sonuçlarına göre geliştirilecek.
  *   low  — henüz anlaşılır bir şey yazmadı, sinirli ya da hayıra yakın
- *   high — bilet seçmeye yetecek bilgiyi verdi (günlerini ve kişi sayısını söyleyen müşteri ilgilidir)
+ *   high — konuşuyor ve tipi biliniyor: hangi biletin uygun olduğu belli, teklif verilebilir
  *   mid  — konuşuyor ama bilgi eksik
  */
 export function scoreReadiness(input: {
   engaged: boolean;
-  facts: Facts;
+  /** Bilet seçmeye yetecek bilgi var mı (müşteri tipi biliniyor mu). */
+  complete: boolean;
   tone: Understanding["tone"];
   purchase: Understanding["purchase"];
 }): Lead["readiness"] {
   if (!input.engaged || input.tone === "irritated") return "low";
   if (input.purchase === "leaning_no" || input.purchase === "explicit_no") return "low";
-  return factsComplete(input.facts) ? "high" : "mid";
+  return input.complete ? "high" : "mid";
 }
 
 /** Modelin anladığını kayda işler ve bilgiler tamamlandıysa aşamayı ilerletir. */
@@ -125,14 +161,15 @@ export function absorb(lead: Lead, u: Understanding): Lead {
     ...(needs.length > 0 ? { needs } : {}),
     objections: union(lead.facts.objections, u.facts.objections),
   };
-  const stage =
-    (lead.stage === "new" || lead.stage === "contacted") && factsComplete(facts) ? "discovered" : lead.stage;
+  const complete = factsComplete({ segment: lead.segment, facts });
   const engaged = lead.engaged || u.quality === "clear";
+  // "İhtiyaç anlaşıldı": müşteri konuşuyor ve hangi biletin uygun olduğu belli.
+  const stage = (lead.stage === "new" || lead.stage === "contacted") && complete && engaged ? "discovered" : lead.stage;
   return {
     ...lead,
     facts,
     stage,
-    readiness: scoreReadiness({ engaged, facts, tone: u.tone, purchase: u.purchase }),
+    readiness: scoreReadiness({ engaged, complete, tone: u.tone, purchase: u.purchase }),
     // Anlaşılır bir mesaj geldiyse netleştirme sayacı sıfırlanır.
     clarifyAsked: u.quality === "clear" ? false : lead.clarifyAsked,
     engaged,

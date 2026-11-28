@@ -2,82 +2,119 @@
 // İki işe yarar:
 //   1. Modelin yazdığı taslak denetimden iki kere geçemezse sessiz kalmak yerine bu gönderilir.
 //   2. Model bağlı değilken (simülasyon, test) mesaj üretir.
-// Şablonlar bilerek yavandır: etkinlik hakkında katalogda olmayan hiçbir şey söylemezler,
-// sunucudan gelen teklif dışında rakam içermezler.
+// Şablonlar bilerek yavandır: sandbox'ın bilgi bankasında olmayan hiçbir şey söylemezler,
+// sunucudan gelen teklif dışında tutar içermezler.
 
-import type { Facts, Quote } from "../types.ts";
+import type { Channel, Quote } from "../types.ts";
 
 export type TemplateInput = {
   action: string;
   language: "tr" | "en" | "mixed";
-  facts: Facts;
-  quote?: Quote & { teamSize?: number };
+  channel?: Channel;
+  name?: string;
+  quote?: Quote;
+  /** Sipariş açıldıysa durumu: onaylandı mı, organizatör onayı mı bekliyor. */
+  orderState?: "confirmed" | "pending_approval";
+  /** Mesajın mutlaka iletmesi gereken durum cümleleri (ör. "bilet tükendi"). */
+  situation?: string[];
 };
 
+/** Tutarı sunucunun verdiği değerle, hesap yapmadan yazar: 231.2 → "$231.20", 289 → "$289". */
+export function formatUsd(amount: number): string {
+  return Number.isInteger(amount) ? `$${amount}` : `$${amount.toFixed(2)}`;
+}
+
+function offerTr(quote: Quote | undefined): string {
+  if (!quote) throw new Error("Teklif şablonu için sunucudan gelen teklif gerekli");
+  const what = `${quote.quantity ?? 1} adet ${quote.tierName ?? quote.ticketType}`;
+  const campaign =
+    quote.campaignCode && quote.baseAmount !== undefined
+      ? ` (${quote.campaignCode} kampanyasıyla; liste fiyatı ${formatUsd(quote.baseAmount)})`
+      : "";
+  return `${what}: ${formatUsd(quote.amount)}${campaign}. Uçak, konaklama ve vize bilete dahil değildir. Bu teklifi onaylıyor musunuz?`;
+}
+
+function offerEn(quote: Quote | undefined): string {
+  if (!quote) throw new Error("A server quote is required for the offer template");
+  const what = `${quote.quantity ?? 1} x ${quote.tierName ?? quote.ticketType}`;
+  const campaign =
+    quote.campaignCode && quote.baseAmount !== undefined
+      ? ` (with the ${quote.campaignCode} campaign; list price ${formatUsd(quote.baseAmount)})`
+      : "";
+  return `${what}: ${formatUsd(quote.amount)}${campaign}. Flights, accommodation and visa are not included. Do you confirm this offer?`;
+}
+
 const TR: Record<string, (i: TemplateInput) => string> = {
-  first_touch: () =>
-    "Merhaba, Global Connect ekibinden yazıyorum. İstanbul'da düzenlediğimiz startup etkinliği için size ulaşıyorum. " +
-    "Hangi günler size uygun olur? İlgilenmiyorsanız yazmanız yeterli.",
-  ask_discovery: ({ facts }) =>
-    !facts.availableDays?.length
-      ? "Size doğru seçeneği çıkarabilmem için: hangi günler katılabilirsiniz?"
-      : "Size doğru seçeneği çıkarabilmem için: kaç kişi katılacaksınız?",
+  first_touch: ({ channel, name }) =>
+    channel === "voice"
+      ? "Merhaba, Girişimciler Global Connect ekibinden arıyorum. 15-16 Mayıs 2027'de İstanbul'da düzenlediğimiz etkinlik için kısaca bilgi verebilir miyim?"
+      : `Merhaba${name ? ` ${name}` : ""}, Girişimciler Global Connect 2027 ekibinden yazıyorum. 15-16 Mayıs 2027'de İstanbul'da, dünyadaki Türk girişimcileri buluşturan bir etkinlik düzenliyoruz. ` +
+        "Size uygun bilet seçeneğini kısaca paylaşmamı ister misiniz? İlgilenmiyorsanız yazmanız yeterli.",
+  ask_discovery: () =>
+    "Size doğru bileti önerebilmem için: etkinliğe kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılmayı düşünüyorsunuz?",
   answer: () => "Sorunuzu not aldım. Doğru bilgiyi öğrenip size yazacağım.",
   inform: () =>
-    "Kısaca: Global Connect, İstanbul'da düzenlenen bir startup etkinliği. İlgilenirseniz hangi günlerin size uyduğunu yazmanız yeterli.",
+    "Kısaca: Girişimciler Global Connect 2027, 15-16 Mayıs 2027'de İstanbul'da düzenleniyor. İlgilenirseniz yazmanız yeterli, size uygun bileti paylaşırım.",
   acknowledge: () => "Tabii, not aldım. Belirttiğiniz zamanda tekrar yazarım.",
   clarify: () => "Mesajınızı doğru anladığımdan emin olmak isterim. Biraz açabilir misiniz?",
-  handle_objection: () => "Anlıyorum. Size daha uygun bir seçenek olup olmadığına bakıp döneceğim.",
+  handle_objection: () => "Anlıyorum. Bu konuda doğru bilgiyi netleştirip size döneceğim.",
   quote_and_offer: ({ quote }) => offerTr(quote),
   requote: ({ quote }) => `Bilgileri güncelledim. ${offerTr(quote)}`,
   ask_confirmation: ({ quote }) =>
-    quote ? `${quote.amount} ${quote.currency} tutarındaki teklifi onaylıyor musunuz?` : "Teklifi onaylıyor musunuz?",
-  follow_up: () => "Merhaba, önceki mesajımla ilgili bir sorunuz olursa yardımcı olmaktan memnun olurum.",
+    quote
+      ? `${quote.quantity ?? 1} adet ${quote.tierName ?? quote.ticketType} için ${formatUsd(quote.amount)} tutarındaki teklifi onaylıyor musunuz?`
+      : "Teklifi onaylıyor musunuz?",
+  follow_up: () => "Merhaba, Girişimciler Global Connect 2027 hakkında bir sorunuz olursa yardımcı olmaktan memnun olurum.",
   last_call: () => "Etkinliğe az kaldı. Katılmak isterseniz yazmanız yeterli.",
-  confirm_order: () => "Siparişiniz onaylandı. Teşekkür ederiz.",
+  confirm_order: ({ quote, orderState }) => {
+    const what = quote ? `${quote.quantity ?? 1} adet ${quote.tierName ?? quote.ticketType}, ${formatUsd(quote.amount)}` : "";
+    return orderState === "pending_approval"
+      ? `Siparişiniz alındı${what ? `: ${what}` : ""}. Bu bilet organizatör onayı gerektirdiği için sipariş henüz kesinleşmedi; sonucu size yazacağım. Ödeme alınmadı.`
+      : `Siparişiniz kaydedildi${what ? `: ${what}` : ""}. Ödeme alınmadı. Teşekkür ederiz.`;
+  },
 };
 
 const EN: Record<string, (i: TemplateInput) => string> = {
-  first_touch: () =>
-    "Hello, I'm writing from the Global Connect team about our startup event in Istanbul. " +
-    "Which days would work for you? If you're not interested, just let me know.",
-  ask_discovery: ({ facts }) =>
-    !facts.availableDays?.length
-      ? "So I can find the right option for you: which days can you attend?"
-      : "So I can find the right option for you: how many people will attend?",
+  first_touch: ({ channel, name }) =>
+    channel === "voice"
+      ? "Hello, I'm calling from the Girişimciler Global Connect team. May I briefly tell you about our event in Istanbul on 15-16 May 2027?"
+      : `Hello${name ? ` ${name}` : ""}, I'm writing from the Girişimciler Global Connect 2027 team. On 15-16 May 2027 we are bringing Turkish founders from around the world together in Istanbul. ` +
+        "Would you like me to share the ticket option that fits you? If you're not interested, just let me know.",
+  ask_discovery: () =>
+    "So I can suggest the right ticket: would you attend as a founder, an investor, a professional or a student?",
   answer: () => "I've noted your question. I'll find the correct information and get back to you.",
   inform: () =>
-    "In short: Global Connect is a startup event held in Istanbul. If you're interested, just tell me which days suit you.",
+    "In short: Girişimciler Global Connect 2027 takes place in Istanbul on 15-16 May 2027. If you're interested, just reply and I'll share the ticket that fits you.",
   acknowledge: () => "Of course, noted. I'll write again at the time you mentioned.",
   clarify: () => "I want to be sure I understood your message. Could you tell me a bit more?",
-  handle_objection: () => "I understand. I'll check whether there is a better-suited option and get back to you.",
+  handle_objection: () => "I understand. I'll clarify this and get back to you.",
   quote_and_offer: ({ quote }) => offerEn(quote),
   requote: ({ quote }) => `I've updated the details. ${offerEn(quote)}`,
   ask_confirmation: ({ quote }) =>
-    quote ? `Do you confirm the offer of ${quote.amount} ${quote.currency}?` : "Do you confirm the offer?",
-  follow_up: () => "Hello, if you have any questions about my earlier message, I'm happy to help.",
+    quote
+      ? `Do you confirm the offer of ${formatUsd(quote.amount)} for ${quote.quantity ?? 1} x ${quote.tierName ?? quote.ticketType}?`
+      : "Do you confirm the offer?",
+  follow_up: () => "Hello, if you have any questions about Girişimciler Global Connect 2027, I'm happy to help.",
   last_call: () => "The event is coming up soon. If you'd like to attend, just let me know.",
-  confirm_order: () => "Your order is confirmed. Thank you.",
+  confirm_order: ({ quote, orderState }) => {
+    const what = quote ? `${quote.quantity ?? 1} x ${quote.tierName ?? quote.ticketType}, ${formatUsd(quote.amount)}` : "";
+    return orderState === "pending_approval"
+      ? `Your order has been received${what ? `: ${what}` : ""}. This ticket requires organizer approval, so the order is not final yet; I'll let you know the result. No payment was taken.`
+      : `Your order has been recorded${what ? `: ${what}` : ""}. No payment was taken. Thank you.`;
+  },
 };
 
-function offerTr(quote: TemplateInput["quote"]): string {
-  if (!quote) throw new Error("Teklif şablonu için sunucudan gelen teklif gerekli");
-  const people = quote.teamSize ? `${quote.teamSize} kişi için ` : "";
-  return `${people}${quote.ticketType} bileti: ${quote.amount} ${quote.currency}. Bu teklifi onaylıyor musunuz?`;
-}
-
-function offerEn(quote: TemplateInput["quote"]): string {
-  if (!quote) throw new Error("A server quote is required for the offer template");
-  const people = quote.teamSize ? ` for ${quote.teamSize}` : "";
-  return `${quote.ticketType} ticket${people}: ${quote.amount} ${quote.currency}. Do you confirm this offer?`;
-}
+/** Durum cümleleri şablonun önüne geçer: "öğrenip döneceğim" yerine bilinen durum söylenir. */
+const SITUATION_REPLACES = ["answer", "acknowledge", "handle_objection", "inform"];
 
 /** Aksiyonun güvenli şablonu. Mesajı olmayan ya da bilinmeyen aksiyonda hata verir. */
 export function safeTemplate(input: TemplateInput): string {
   const table = input.language === "en" ? EN : TR;
   const template = table[input.action];
   if (!template) throw new Error(`"${input.action}" aksiyonu için şablon yok`);
-  return template(input);
+  const situation = (input.situation ?? []).join(" ");
+  if (situation && SITUATION_REPLACES.includes(input.action)) return situation;
+  return [situation, template(input)].filter(Boolean).join(" ");
 }
 
 export const TEMPLATED_ACTIONS = Object.keys(TR);

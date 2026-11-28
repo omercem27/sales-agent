@@ -8,11 +8,13 @@ import {
   applyEffects,
   buildState,
   factsComplete,
+  initialFromCrm,
+  quantityOf,
+  segmentOf,
   primaryCondition,
   primaryRequest,
   withObligations,
 } from "./state.ts";
-import { chooseTicket, type TicketType } from "./ticket.ts";
 
 const policy = loadPolicy();
 
@@ -69,10 +71,26 @@ describe("listeden tabloya giren değer", () => {
 });
 
 describe("durum", () => {
-  test("stand bilgisi olmadan da bilgi tamam sayılır", () => {
-    assert.equal(factsComplete({ objections: [], availableDays: ["sat"], teamSize: 2 }), true);
-    assert.equal(factsComplete({ objections: [], availableDays: ["sat"] }), false);
-    assert.equal(factsComplete({ objections: [], availableDays: [], teamSize: 2 }), false);
+  test("bilgi tamlığı müşterinin tipine bakar: tip biliniyorsa bilet seçilebilir", () => {
+    assert.equal(factsComplete({ segment: "founder", facts: { objections: [] } }), true);
+    assert.equal(factsComplete({ facts: { objections: [], segment: "student" } }), true);
+    assert.equal(factsComplete({ facts: { objections: [], teamSize: 2, availableDays: ["sat"] } }), false);
+  });
+
+  test("müşterinin kendi söylediği tip, CRM'deki kaydın önüne geçer; adet bilinmiyorsa birdir", () => {
+    assert.equal(segmentOf({ segment: "founder", facts: { objections: [], segment: "investor" } }), "investor");
+    assert.equal(segmentOf({ segment: "founder", facts: { objections: [] } }), "founder");
+    assert.equal(quantityOf({ facts: { objections: [] } }), 1);
+    assert.equal(quantityOf({ facts: { objections: [], teamSize: 3 } }), 3);
+  });
+
+  test("başlangıç aşaması CRM'deki aşamadan gelir", () => {
+    assert.deepEqual(initialFromCrm(undefined), { stage: "new", engaged: false, readiness: "low", orderId: undefined });
+    assert.equal(initialFromCrm("interested").stage, "contacted");
+    assert.equal(initialFromCrm("proposal_sent").stage, "discovered");
+    assert.equal(initialFromCrm("not_interested").stage, "lost");
+    // Siparişi olan müşteriye yeniden satış yapılmaz.
+    assert.deepEqual([initialFromCrm("booked").stage, initialFromCrm("booked").orderId], ["ordered", "crm"]);
   });
 
   test("üretilen durum karar tablosunun bütün boyutlarını taşır", () => {
@@ -94,13 +112,20 @@ describe("durum", () => {
     assert.deepEqual([1, 7, 8, 16, 17, 21].map(at), ["early", "early", "mid", "mid", "late", "late"]);
   });
 
-  test("bilgiler tamamlanınca aşama ilerler; anlaşılır mesaj netleştirme sayacını sıfırlar", () => {
-    const partial = absorb(lead({ clarifyAsked: true }), understood({ facts: { availableDays: ["sat", "sun"] } }));
-    assert.equal(partial.stage, "contacted");
-    assert.equal(partial.clarifyAsked, false);
-    const full = absorb(partial, understood({ facts: { teamSize: 3 } }));
-    assert.equal(full.stage, "discovered");
-    assert.deepEqual(full.facts.availableDays, ["sat", "sun"], "önceki bilgi korunur");
+  test("müşteri konuşunca ve tipi belliyse aşama ilerler; anlaşılır mesaj netleştirme sayacını sıfırlar", () => {
+    const unknown = absorb(lead({ clarifyAsked: true, engaged: false }), understood({ facts: { teamSize: 2 } }));
+    assert.equal(unknown.stage, "contacted", "tipi bilinmiyor");
+    assert.equal(unknown.clarifyAsked, false);
+    assert.equal(unknown.readiness, "mid");
+    const known = absorb(unknown, understood({ facts: { segment: "founder" } }));
+    assert.deepEqual([known.stage, known.readiness], ["discovered", "high"]);
+    assert.equal(known.facts.teamSize, 2, "önceki bilgi korunur");
+  });
+
+  test("tipi CRM'den bilinen müşteri ilk anlaşılır cevabında hazır sayılır; anlaşılmayan cevapta sayılmaz", () => {
+    const crm = lead({ segment: "investor", engaged: false });
+    assert.deepEqual([absorb(crm, understood()).stage, absorb(crm, understood()).readiness], ["discovered", "high"]);
+    assert.equal(absorb(crm, understood({ quality: "garbled" })).stage, "contacted");
   });
 
   test("müşterinin aradığı şey kaydedilir ve birikir", () => {
@@ -131,7 +156,7 @@ describe("durum", () => {
   });
 
   test("teklif verilmiş müşteri bilgi güncelleyince aşama geri düşmez", () => {
-    const l = lead({ stage: "quoted", facts: { objections: [], availableDays: ["sat"], teamSize: 1 } });
+    const l = lead({ stage: "quoted", segment: "founder", facts: { objections: [], teamSize: 1 } });
     assert.equal(absorb(l, understood({ facts: { teamSize: 2 } })).stage, "quoted");
   });
 });
@@ -202,38 +227,5 @@ describe("yükümlülükler", () => {
 
   test("kanalları kapatan karar yükseltilmez", () => {
     assert.equal(withObligations(policy, { action: "close_lost" }, { questions }).action, "close_lost");
-  });
-});
-
-describe("bilet seçimi", () => {
-  const catalog: TicketType[] = [
-    { id: "week", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], booth: false },
-    { id: "weekend", days: ["sat", "sun"], booth: false },
-    { id: "weekend_booth", days: ["sat", "sun"], booth: true },
-  ];
-  const pick = (facts: Parameters<typeof chooseTicket>[0]) => chooseTicket(facts, catalog)?.id ?? null;
-
-  test("hafta sonu gelebilen müşteriye hafta sonu bileti", () => {
-    assert.equal(pick({ availableDays: ["sat", "sun"] }), "weekend");
-    assert.equal(pick({ availableDays: ["sun"] }), "weekend");
-  });
-
-  test("iki gün ama hafta içi: hafta sonu bileti değil", () => {
-    assert.equal(pick({ availableDays: ["mon", "tue"] }), "week");
-  });
-
-  test("hafta sonu ve bir hafta içi günü: tam hafta", () => {
-    assert.equal(pick({ availableDays: ["fri", "sat", "sun"] }), "week");
-  });
-
-  test("stand isteyene stand içeren bilet; istemeyene içermeyen", () => {
-    assert.equal(pick({ availableDays: ["sat", "sun"], wantsBooth: true }), "weekend_booth");
-    assert.equal(pick({ availableDays: ["sat"], wantsBooth: false }), "weekend");
-  });
-
-  test("uyan bilet yoksa ya da günler bilinmiyorsa tahmin edilmez", () => {
-    assert.equal(pick({ availableDays: ["mon"], wantsBooth: true }), null);
-    assert.equal(pick({}), null);
-    assert.equal(pick({ availableDays: [] }), null);
   });
 });

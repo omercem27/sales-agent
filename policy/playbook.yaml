@@ -8,20 +8,22 @@
 version: 0
 
 # ---------------------------------------------------------------------------
-# BİLET SEÇİMİ — kesin kural; model seçmez
+# BİLET SEÇİMİ — kesin kural; model seçmez (src/brain/catalog.ts)
 # ---------------------------------------------------------------------------
+# Güncel fiyat, kampanya ve kontenjan her gün sunucudan okunur; aşağıdakiler 28 Kasım'daki değerlerdir.
 tickets:
-  catalog: API_KATALOG          # bilet tipleri, kapsadıkları, kişi sınırları
-  required_facts:               # bunlar bilinmeden teklif istenmez (facts: complete)
-    - available_days            # HANGİ günler gelebilir; sayı değil (pazartesi-salı, hafta sonu bileti değildir)
-    - team_size                 # kaç kişi
-  optional_facts:
-    wants_booth: false          # müşteri bahsetmedikçe "hayır" sayılır; ayrıca sorulmaz
-  # Seçim kuralı (src/brain/ticket.ts): müşterinin gelebileceği BÜTÜN günleri kapsayan en dar bilet.
-  # Stand isteyene yalnızca stand içeren, istemeyene yalnızca içermeyen biletler bakılır.
-  # Uyan bilet yoksa tahmin edilmez; müşteriye sorulur.
-  restate_before_offer: true    # teklif mesajı anlaşılan bilgiyi tekrar eder ("3 kişi, hafta sonu için");
-                                # müşteri yanlışsa düzeltir, yanlış bilet satılmaz
+  by_segment:                   # bilet müşterinin TİPİNE göre seçilir; tip CRM'den ya da müşterinin sözünden gelir
+    founder:  { tier: pass_founder,   name: Founder Pass,   list_usd: 289 }
+    investor: { tier: pass_investor,  name: Investor Pass,  list_usd: 549, needs_approval: true }
+    operator: { tier: pass_community, name: Community Pass, list_usd: 169 }
+    student:  { tier: pass_student,   name: Student Pass,   list_usd: 89,  needs_approval: true }
+  never_infer_segment: true     # yaş, isim ya da üsluptan çıkarım yapılmaz; bilinmiyorsa sorulur
+  quantity_default: 1           # adet sorulmaz; müşteri söylerse kullanılır (en çok 10)
+  campaigns:                    # birleştirilemez; uygun olanlardan en düşük fiyatı veren TEK kod istenir
+    EARLY20:     { tier: pass_founder, discount: "%20", who: herkes,                 until: 2027-02-28 }
+    USFOUNDER40: { tier: pass_founder, discount: "$40", who: ABD'de yaşayanlar,      until: 2027-03-15 }
+  not_included: [uçak, konaklama, vize]     # her teklif mesajında söylenir
+  application_only: [investor matchmaking, founder office hours]   # başvuru yapılabilir; sonuç vaat edilmez
 
 # ---------------------------------------------------------------------------
 # MÜŞTERİ TİPLERİ — neyi öne çıkaracağız

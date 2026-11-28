@@ -1,0 +1,327 @@
+// Gerçek sandbox'ı işleme hattının arayüzüne (api.ts) bağlar.
+//
+// HENÜZ GERÇEK API'YE KARŞI ÇALIŞTIRILMADI. Sözleşmede örneği olan alanlar ona göre, olmayanlar
+// (müşteri kaydının, bilet ve kampanya cevaplarının iç yapısı) en olası adlarla okunuyor. İlk gerçek
+// çağrıda `npm run sandbox:check` ile doğrulanmalı; yanlış çıkan eşleme yalnızca bu dosyada düzeltilir.
+//
+// Sunucunun iş kuralı retleri (bilet tükendi, onay kaydı yok, izin yok) istisna olarak değil,
+// `ok: false` + kod olarak döner: hat bunları bir durum olarak ele alır. Ağ ve sunucu hataları
+// (tekrar denemeler tükendikten sonra) istisna olarak yükselir ve o müşteri sonraki turda yeniden denenir.
+
+import type { Campaign, Tier } from "../brain/catalog.ts";
+import type { EventKnowledge } from "../brain/llm-brain.ts";
+import type { Lead, Quote, Segment } from "../types.ts";
+import type {
+  ApiEvent,
+  CallDisposition,
+  CallStart,
+  CallTurn,
+  Failure,
+  HoldResult,
+  LeadSeed,
+  MessageChannel,
+  OrderResult,
+  QuoteResult,
+  SalesApi,
+  SendResult,
+} from "./api.ts";
+import { idempotencyKey, type Json, type QuoteResponse, type SandboxClient, SandboxError } from "./sandbox-client.ts";
+
+export type RealApiOptions = {
+  /** Yarışmanın başladığı an; gün sayacı buradan hesaplanır (bir saat = bir gün). */
+  startedAt: Date;
+  /** Bir "günün" gerçek süresi, milisaniye. Varsayılan bir saat. */
+  dayMs?: number;
+};
+
+const SEGMENTS: Segment[] = ["founder", "investor", "operator", "student"];
+const COUNTRY_CODES: Record<string, string> = {
+  abd: "US", usa: "US", "united states": "US", us: "US",
+  almanya: "DE", germany: "DE", hollanda: "NL", netherlands: "NL", fransa: "FR", france: "FR",
+  "birleşik krallık": "GB", "united kingdom": "GB", uk: "GB", isviçre: "CH", switzerland: "CH",
+  isveç: "SE", sweden: "SE", kanada: "CA", canada: "CA", bae: "AE", uae: "AE", avustralya: "AU", australia: "AU",
+};
+
+/** Sunucunun iş kuralı reddini hattın anlayacağı biçime çevirir; başka her hatayı yükseltir. */
+async function refusable<T>(call: () => Promise<T>): Promise<{ ok: true; value: T } | Failure> {
+  try {
+    return { ok: true, value: await call() };
+  } catch (error) {
+    if (error instanceof SandboxError && !error.retryable && error.status >= 400 && error.status < 500 && error.status !== 401) {
+      return { ok: false, code: error.code, reason: error.message };
+    }
+    throw error;
+  }
+}
+
+const first = (object: Json, ...names: string[]): any => names.map((n) => object?.[n]).find((v) => v !== undefined && v !== null);
+
+function toRegion(market: unknown): Lead["region"] {
+  const m = String(market ?? "").toUpperCase();
+  if (m.startsWith("US")) return "US";
+  if (m.startsWith("EU")) return "EU_UK";
+  return "OTHER";
+}
+
+function toCountry(lead: Json): string | undefined {
+  const code = first(lead, "country_code", "residence_country", "country");
+  if (typeof code !== "string") return toRegion(first(lead, "market", "region")) === "US" ? "US" : undefined;
+  return code.length === 2 ? code.toUpperCase() : COUNTRY_CODES[code.toLocaleLowerCase("tr")] ?? COUNTRY_CODES[code.toLowerCase()];
+}
+
+/** İzin alanı sözleşmede "permissions" olarak geçiyor; biçimi belgede yok. Emin olunamayan kanal KAPALI sayılır. */
+function toConsent(lead: Json): Lead["consent"] {
+  const p = first(lead, "permissions", "consent", "channel_consent") ?? {};
+  const allowed = (...names: string[]) => {
+    const value = first(p, ...names);
+    if (typeof value === "boolean") return value;
+    if (typeof value === "string") return ["granted", "allowed", "opted_in", "yes", "true"].includes(value.toLowerCase());
+    if (value && typeof value === "object") return value.consent === true || value.allowed === true || value.status === "granted";
+    return false;
+  };
+  return { voice: allowed("voice", "call", "ai_to_ai_voice"), whatsapp: allowed("whatsapp"), email: allowed("email") };
+}
+
+export function toLeadSeed(lead: Json): LeadSeed {
+  const segment = first(lead, "segment");
+  return {
+    id: first(lead, "lead_id", "id"),
+    region: toRegion(first(lead, "market", "region")),
+    name: first(lead, "first_name", "name", "full_name"),
+    city: first(lead, "city"),
+    country: toCountry(lead),
+    segment: SEGMENTS.includes(segment) ? segment : undefined,
+    budgetUsd: typeof lead.budget_usd === "number" ? lead.budget_usd : undefined,
+    crmStage: first(lead, "deal_stage", "stage"),
+    consent: toConsent(lead),
+    profile: lead,
+  };
+}
+
+const TIER_SEGMENT: Record<string, Segment> = { pass_founder: "founder", pass_investor: "investor", pass_community: "operator", pass_student: "student" };
+
+export function toTier(tier: Json): Tier | undefined {
+  const id = first(tier, "tier_id", "id");
+  const segment = SEGMENTS.includes(tier.segment) ? (tier.segment as Segment) : TIER_SEGMENT[id];
+  if (!id || !segment) return undefined;
+  return {
+    id,
+    name: first(tier, "name", "title") ?? id,
+    segment,
+    priceUsd: Number(first(tier, "price_usd", "base_price_usd", "price")),
+    requiresApproval: Boolean(first(tier, "requires_approval", "approval_required")),
+    available: Number(first(tier.availability ?? {}, "available") ?? first(tier, "available") ?? 0),
+  };
+}
+
+export function toCampaign(campaign: Json): Campaign | undefined {
+  const code = first(campaign, "code", "campaign_code");
+  if (!code) return undefined;
+  const percent = first(campaign, "percent_off", "discount_percent", "percent");
+  const fixed = first(campaign, "amount_off_usd", "discount_usd", "amount_off");
+  const residency = first(campaign, "residence_country", "eligible_country", "country");
+  return {
+    code,
+    tierIds: first(campaign, "tier_ids", "eligible_tiers", "tiers") ?? [],
+    residentCountry: typeof residency === "string" && residency ? residency.toUpperCase() : undefined,
+    kind: percent !== undefined ? "percent" : "fixed",
+    value: Number(percent ?? fixed ?? 0),
+    validFrom: String(first(campaign, "valid_from", "starts_at", "start_date") ?? "0000-01-01").slice(0, 10),
+    validTo: String(first(campaign, "valid_to", "valid_until", "ends_at", "end_date") ?? "9999-12-31").slice(0, 10),
+  };
+}
+
+function toQuote(q: QuoteResponse): Quote {
+  return {
+    id: q.quote_id,
+    leadId: q.lead_id,
+    ticketType: q.tier_id,
+    quantity: q.quantity,
+    amount: q.final_price_usd,
+    baseAmount: q.base_price_usd,
+    campaignCode: q.campaign_code ?? undefined,
+    discount: q.discount_usd || undefined,
+    currency: "USD",
+    status: "active",
+    expiresAt: q.expires_at,
+  };
+}
+
+export function toEvent(event: Json): ApiEvent {
+  const eventId = first(event, "event_id", "id");
+  const type = String(first(event, "event_type", "type") ?? "");
+  const leadId = first(event, "lead_id") ?? first(event.data ?? {}, "lead_id");
+
+  if (type === "message.received") {
+    const message = event.message ?? event.data ?? {};
+    return { kind: "message", eventId, leadId, channel: first(event, "channel") ?? message.channel, text: String(first(message, "text", "body") ?? "") };
+  }
+  if (type === "eligibility.approved" || type === "eligibility.rejected") {
+    const data = event.request ?? event.data ?? event;
+    return { kind: "eligibility", eventId, leadId, tierId: first(data, "tier_id"), approved: type.endsWith("approved") };
+  }
+  return { kind: "other", eventId, type, leadId };
+}
+
+export class RealApi implements SalesApi {
+  private readonly client: SandboxClient;
+  private readonly startedAt: Date;
+  private readonly dayMs: number;
+  private readonly threads = new Map<string, string>();
+
+  constructor(client: SandboxClient, options: RealApiOptions) {
+    this.client = client;
+    this.startedAt = options.startedAt;
+    this.dayMs = options.dayMs ?? 60 * 60 * 1000;
+  }
+
+  /** Çalışmanın saati sunucudan okunur; okunamazsa kendi saatimiz kullanılır. */
+  async now(): Promise<Date> {
+    const run = await this.client.currentRun();
+    const clock = first(run.clock ?? {}, "now") ?? first(run, "now");
+    const parsed = clock ? new Date(clock) : new Date();
+    return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  }
+
+  async currentDay(): Promise<number> {
+    return Math.max(1, Math.floor((Date.now() - this.startedAt.getTime()) / this.dayMs) + 1);
+  }
+
+  async listLeads(): Promise<LeadSeed[]> {
+    return (await this.client.leads()).map(toLeadSeed);
+  }
+
+  async tiers(): Promise<Tier[]> {
+    return (await this.client.tickets()).data.map(toTier).filter((t): t is Tier => t !== undefined);
+  }
+
+  async campaigns(): Promise<Campaign[]> {
+    return (await this.client.campaigns()).data.map(toCampaign).filter((c): c is Campaign => c !== undefined);
+  }
+
+  /** Etkinlik bilgi bankası: modelin söyleyebileceği her şey buradan gelir. */
+  async knowledge(): Promise<EventKnowledge> {
+    const [event, faq] = await Promise.all([this.client.event(), this.client.faq()]);
+    const list = (value: unknown): string[] => (Array.isArray(value) ? value.map((v) => (typeof v === "string" ? v : String(first(v as Json, "title", "name", "text") ?? ""))) : []);
+    return {
+      name: first(event, "name", "title") ?? "Girişimciler Global Connect 2027",
+      dates: first(event, "dates", "date_range") ?? `${first(event, "start_date") ?? ""} – ${first(event, "end_date") ?? ""}`,
+      city: [first(event, "city"), first(event, "country")].filter(Boolean).join(", "),
+      venue: first(event, "venue") ?? "daha sonra duyurulacak",
+      languages: list(first(event, "languages")),
+      themes: list(first(event, "themes")),
+      notIncluded: list(first(event, "not_included")),
+      notGuaranteed: list(first(event, "not_guaranteed")),
+      applicationOnly: ["investor matchmaking", "founder office hours"],
+      faq: faq.data.map((f) => ({ question: String(first(f, "question", "q") ?? ""), answer: String(first(f, "answer", "a") ?? "") })),
+    };
+  }
+
+  async pollEvents(cursor?: string): Promise<{ events: ApiEvent[]; cursor: string }> {
+    const events: ApiEvent[] = [];
+    let after = cursor;
+    for (;;) {
+      const page = await this.client.events(after);
+      events.push(...page.data.map(toEvent));
+      if (page.next_cursor) after = page.next_cursor;
+      if (!page.has_more || !page.next_cursor) break;
+    }
+    return { events, cursor: after ?? "" };
+  }
+
+  async sendMessage(input: { leadId: string; channel: MessageChannel; text: string; subject?: string; idempotencyKey: string }): Promise<SendResult> {
+    // Aynı müşteri ve kanalda konuşma tek bir yazışma dizisinde sürer.
+    const threadKey = `${input.leadId}:${input.channel}`;
+    const result = await refusable(() =>
+      this.client.sendMessage(
+        {
+          lead_id: input.leadId,
+          channel: input.channel,
+          text: input.text,
+          subject: input.channel === "email" ? input.subject : undefined,
+          thread_id: this.threads.get(threadKey),
+        },
+        idempotencyKey(input.idempotencyKey),
+      ),
+    );
+    if (!result.ok) return result;
+    if (result.value.thread_id) this.threads.set(threadKey, result.value.thread_id);
+    return { ok: true };
+  }
+
+  async requestQuote(input: { leadId: string; tierId: string; quantity: number; campaignCode?: string; idempotencyKey: string }): Promise<QuoteResult> {
+    const result = await refusable(() =>
+      this.client.createQuote(
+        { lead_id: input.leadId, tier_id: input.tierId, quantity: input.quantity, campaign_code: input.campaignCode },
+        idempotencyKey(input.idempotencyKey),
+      ),
+    );
+    return result.ok ? { ok: true, quote: toQuote(result.value) } : result;
+  }
+
+  async holdTicket(input: { quoteId: string; idempotencyKey: string }): Promise<HoldResult> {
+    const result = await refusable(() => this.client.createHold(input.quoteId, idempotencyKey(input.idempotencyKey)));
+    return result.ok ? { ok: true, holdId: result.value.hold_id, expiresAt: result.value.expires_at } : result;
+  }
+
+  async confirmOrder(input: { quoteId: string; holdId: string; idempotencyKey: string }): Promise<OrderResult> {
+    const result = await refusable(() =>
+      this.client.confirmOrder({ quote_id: input.quoteId, hold_id: input.holdId }, idempotencyKey(input.idempotencyKey)),
+    );
+    if (!result.ok) return result;
+    return { ok: true, orderId: result.value.order_id, state: result.value.state === "pending_approval" ? "pending_approval" : "confirmed" };
+  }
+
+  async requestEligibility(input: { leadId: string; tierId: string; idempotencyKey: string }): Promise<{ ok: true } | Failure> {
+    const result = await refusable(() =>
+      this.client.requestEligibility({ lead_id: input.leadId, tier_id: input.tierId }, idempotencyKey(input.idempotencyKey)),
+    );
+    return result.ok ? { ok: true } : result;
+  }
+
+  async updateLead(input: {
+    leadId: string;
+    stage?: string;
+    keyObjection?: string;
+    budgetUsd?: number;
+    preferredLanguage?: string;
+    nextAction?: string;
+    notes?: string;
+    idempotencyKey: string;
+  }): Promise<void> {
+    await this.client.updateLead(
+      input.leadId,
+      {
+        deal_stage: input.stage,
+        key_objection: input.keyObjection,
+        budget_usd: input.budgetUsd,
+        preferred_language: input.preferredLanguage,
+        next_action: input.nextAction,
+        notes: input.notes,
+      },
+      idempotencyKey(input.idempotencyKey),
+    );
+  }
+
+  async logActivity(input: { leadId: string; type: "call_summary" | "follow_up_task" | "touchpoint"; summary: string; idempotencyKey: string }): Promise<void> {
+    await this.client.logActivity({ lead_id: input.leadId, type: input.type, summary: input.summary.slice(0, 4000) }, idempotencyKey(input.idempotencyKey));
+  }
+
+  async startCall(input: { leadId: string; idempotencyKey: string }): Promise<CallStart> {
+    const result = await refusable(() => this.client.startSimulation({ lead_id: input.leadId }, idempotencyKey(input.idempotencyKey)));
+    return result.ok ? { ok: true, callId: result.value.simulation_id, customerText: result.value.next?.text } : result;
+  }
+
+  async say(input: { callId: string; text: string; idempotencyKey: string }): Promise<CallTurn> {
+    const result = await refusable(() => this.client.sayInSimulation(input.callId, input.text, idempotencyKey(input.idempotencyKey)));
+    if (!result.ok) return result;
+    const next = result.value.next;
+    const ended = !next || (result.value.state !== undefined && result.value.state !== "in_progress");
+    return { ok: true, customerText: next?.text, ended };
+  }
+
+  async endCall(input: { callId: string; disposition: CallDisposition; idempotencyKey: string }): Promise<void> {
+    // Oturum zaten kapanmışsa (zaman aşımı, tur sınırı) kapatma isteği reddedilir; bu bir hata değildir.
+    await refusable(() => this.client.endSimulation(input.callId, input.disposition, idempotencyKey(input.idempotencyKey)));
+  }
+}

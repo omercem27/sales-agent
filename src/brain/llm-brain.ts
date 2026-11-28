@@ -168,9 +168,14 @@ export class LlmBrain implements Brain {
         input.askRole
           ? block(
               "tip_sorusu",
-              "Müşterinin tipini bilmiyoruz ve onsuz bilet öneremeyiz. Mesajı TEK bir soruyla bitir: etkinliğe kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılacağını sor. Mesajda başka soru olmasın.",
+              "Müşterinin ne olduğunu bilmiyoruz ve onsuz doğru bileti öneremeyiz. Mesajı TEK bir soruyla bitir ve soruyu açık sor, dört seçeneği de sayarak: \"Kurucu musunuz, yatırımcı mı, bir şirkette mi çalışıyorsunuz, yoksa öğrenci misiniz?\" (kendi cümlenle, ama \"profil\", \"tip\", \"segment\" gibi kelimeler kullanmadan). Mesajda başka soru olmasın.",
             )
-          : "",
+          : input.avoidRole
+            ? block(
+                "tip_sorusu",
+                "Bu mesajda müşterinin ne olduğunu SORMA ve seçenekleri (kurucu, yatırımcı, çalışan, öğrenci) sayma: bunu zaten sorduk, üst üste sormak ısrar olur. \"Hangisi olduğunuzu yazarsanız\" gibi dolaylı biçimde de isteme. Yalnızca yazdığına cevap ver ve mesajı orada bitir.",
+              )
+            : "",
         block("konusma", history || "(henüz konuşma yok)"),
         // Dil en sonda: çıktıya en yakın talimat en güvenilir uyulan talimattır.
         block("dil", LANGUAGE_NOTE[input.language]),

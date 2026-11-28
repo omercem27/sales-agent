@@ -28,6 +28,8 @@ export type ComposeInput = {
   mustAnswer: string[];
   /** Müşterinin tipi bilinmiyor: mesaj, hangi rolde katılacağı sorusuyla biter (cevapla birlikte sorulur, ayrı bir mesaj harcanmaz). */
   askRole?: boolean;
+  /** Tipi bilmiyoruz ama bu mesajda SORULMAZ: az önce sorduk ya da yeterince sorduk. Üst üste sormak ısrardır. */
+  avoidRole?: boolean;
   /** Son konuşma, eskiden yeniye. */
   history: { from: "us" | "customer"; text: string }[];
   /** Önceki taslak denetimden geçemediyse nedeni; model buna göre yeniden yazar. */

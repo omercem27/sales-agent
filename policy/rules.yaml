@@ -144,8 +144,15 @@ dimensions:
 # SINIRLAR — motor her kuraldan sonra uygular; kurallar bunları aşamaz
 # ---------------------------------------------------------------------------
 limits:
+  # Pazarlık: fiyatı yalnızca sunucu belirler ve iki kampanya dışında indirim yoktur (SANDBOX.md).
+  # Müşteri fiyata itiraz ettiğinde elimizdeki gerçek argümanlar sırayla, her biri bir kere söylenir
+  # (uygulanmış indirim, şu an ödeme alınmaması, kampanyanın son günü). Bu sayı dolunca ya da argüman
+  # bitince "en iyi fiyat bu, karar sizin" denir ve fiyat konusunda bir daha yazılmaz.
+  negotiation_rounds_per_quote: 3
   # Müşterinin tipini (kurucu, yatırımcı, profesyonel, öğrenci) en çok kaç kere sorarız. Tip bilinmeden
   # bilet önerilemez; ama her mesajda sormak da müşteriyi kaçırır. İlk mesajdaki soru bu sayıya dahildir.
+  # Ayrıca arka arkaya iki mesajda sorulmaz: müşteri soruyu cevaplamayıp başka bir şey sorduysa önce ona
+  # cevap verilir. Sınır dolunca tip bir daha sorulmaz; etkinlik anlatılır ve karar müşteriye bırakılır.
   role_asks_per_lead: 3
   # --- Mesaj hakları: ORGANİZATÖR API'SİNE BAĞLI, TAHMİNDİR ---
   # Doküman gelince yalnızca bu dört satır değişir; kod ve kurallar değişmez.
@@ -181,6 +188,7 @@ actions:
   acknowledge:      { message: true }    # kısa teyit; satış içermez
   clarify:          { message: true }    # tek netleştirme sorusu
   handle_objection: { message: true }    # itirazı bir kere karşıla
+  negotiate:        { message: true, needs: active_quote } # fiyat pazarlığı: indirim uydurulmaz; gerçek argümanlar sırayla, her biri bir kere
   quote_and_offer:  { message: true, needs: quote }       # sunucudan teklif al, sun; tek bir kapanış sorusuyla biter
   requote:          { message: true, needs: quote }       # değişen bilgiyle yeni teklif al, sun; onay yeniden istenir
   ask_confirmation: { message: true, needs: active_quote } # tek kapanış sorusu
@@ -375,6 +383,11 @@ rules:
     when: { request: callback }
     effects: { preferred_channel: voice }
     do: acknowledge
+
+  - id: R302N
+    name: Teklif önündeyken fiyat soruyor ya da indirim istiyor — pazarlık
+    when: { request: price, quote: active }
+    do: negotiate             # teklif yeniden sunulmaz; tek bir argümanla kısa cevap (bkz. pipeline: negotiationLevers)
 
   - id: R303
     name: Fiyat soruyor, bilet seçmek için bilgi yeterli

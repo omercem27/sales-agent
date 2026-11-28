@@ -136,7 +136,8 @@ export class Store {
       name: seed.name,
       city: seed.city,
       country: seed.country,
-      segment: seed.segment,
+      // Dört tipten biri değilse "bilinmiyor": geçersiz bir değer bileti seçtiremez ama "tipi biliniyor" de saydırmaz.
+      segment: (["founder", "investor", "operator", "student"] as const).find((s) => s === seed.segment),
       budgetUsd: seed.budgetUsd,
       crmStage: seed.crmStage,
       keyObjection: seed.keyObjection,

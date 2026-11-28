@@ -20,6 +20,8 @@ export type OrderRequest = {
    * sonra müşterinin tipi değiştiyse (ya da yanlış biletle teklif çıktıysa) o teklifle sipariş açılmaz.
    */
   expectedTicket?: string;
+  /** Müşterinin istediği bilet adedi. Verilirse teklif bu adet için olmalıdır. */
+  expectedQuantity?: number;
 };
 
 const fail = (detail: string): GuardResult => ({ ok: false, rule: "order_needs_verified_yes", detail });
@@ -51,6 +53,13 @@ export function checkOrder(request: OrderRequest): GuardResult {
       ok: false,
       rule: "order_ticket_matches_customer",
       detail: `Teklif ${quote.ticketType} için, müşterinin tipine uygun bilet ${request.expectedTicket}`,
+    };
+  }
+  if (request.expectedQuantity !== undefined && (quote.quantity ?? 1) !== request.expectedQuantity) {
+    return {
+      ok: false,
+      rule: "order_ticket_matches_customer",
+      detail: `Teklif ${quote.quantity ?? 1} bilet için, müşteri ${request.expectedQuantity} bilet istiyor`,
     };
   }
   if (understanding.purchase !== "explicit_yes") return fail("Müşteri net evet demedi");

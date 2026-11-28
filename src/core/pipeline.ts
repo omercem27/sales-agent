@@ -11,6 +11,7 @@
 
 import type { Brain, ComposeInput } from "../brain/brain.ts";
 import { NEUTRAL_UNDERSTANDING, templateFor } from "../brain/brain.ts";
+import { formatUsd } from "../brain/templates.ts";
 import { type Campaign, planOffer, reconcileSegment, type SegmentConflictMode, type Tier, tierFor } from "../brain/catalog.ts";
 import { type FirstTouchVariant, isBlankLead, loadFirstTouchVariants, pickVariant, renderVariant } from "../brain/first-touch.ts";
 import { applyLimits, decide, type LimitedDecision, type Policy } from "../brain/policy.ts";
@@ -26,9 +27,18 @@ import {
   withObligations,
   languageOf,
 } from "../brain/state.ts";
-import { checkDraft, checkOrder, detectStopRequest, stripQuoted, type TicketContext } from "../guard/index.ts";
+import {
+  checkDraft,
+  checkOrder,
+  checkRepeatedQuestion,
+  checkRoleQuestion,
+  detectStopRequest,
+  listsRoleOptions,
+  stripQuoted,
+  type TicketContext,
+} from "../guard/index.ts";
 import type { AllowedNumbers } from "../guard/numbers.ts";
-import type { Channel, Lead, Quote, Understanding } from "../types.ts";
+import type { Channel, GuardResult, Lead, Quote, Understanding } from "../types.ts";
 import { type ApiEvent, type CallDisposition, CONSENT_CODES, type Failure, type MessageChannel, type SalesApi } from "./api.ts";
 import type { InboundEvent, Store } from "./db.ts";
 
@@ -235,6 +245,22 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
   // --- Karar: tablo → yükümlülük → etkiler → sınırlar -------------------------
   const decision = t.force ? undefined : decide(policy, buildState(lead, ctx, u));
   const obligated = decision ? withObligations(policy, decision, u) : { action: t.force!.action, mustAnswer: [] };
+  // Pazarlık: teklif önündeyken fiyata yönelik her itiraz, karşı teklif ("200 olsa alırım") ve gerçekte hiçbir
+  // şeyi değiştirmeyen "başka bir şey yapamaz mısınız" isteği aynı yere çıkar. Tablo bunlarda susmayı ya da
+  // teklifi baştan sunmayı seçebilir; ikisi de pazarlıkta yanlıştır. Son söz söylendiyse tablo geçerli kalır.
+  if (decision && u && quote && !lead.negotiationClosed) {
+    // "Bir hafta sonra yazın" gibi süre isteyen müşteri (acknowledge) bunun dışındadır: ona süre verilir.
+    const pricePush =
+      primaryCondition(u) === "price" &&
+      ["conditional_yes", "leaning_no", "deferred"].includes(u.purchase) &&
+      u.contact === "no_request" &&
+      ["handle_objection", "wait", "answer"].includes(obligated.action);
+    const nothingChanged =
+      obligated.action === "requote" &&
+      tierFor(segmentOf(lead), deps.catalog.tiers)?.id === quote.ticketType &&
+      quantityOf(lead) === (quote.quantity ?? 1);
+    if (pricePush || nothingChanged) obligated.action = "negotiate";
+  }
   if (decision) lead = applyEffects(lead, decision, { policy, today: t.today, channel: contextChannel, understanding: u });
   const layer = decision?.layer ?? 3;
   const hasMessage = policy.actions[obligated.action]?.message ?? false;
@@ -262,6 +288,24 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
   let willSend = limited.sendMessage || limited.retryNextDay === true;
   // Müşteriye hangi biletin doğru olduğunu soruyoruz: aynı mesajda teklif yenilenmez, soru tek başına gider.
   if (t.holdOffer && OFFERS.includes(action)) action = "answer";
+
+  // --- Pazarlık: indirim uydurulmaz; gerçek argümanlar sırayla, her biri bir kere ---------------
+  if (quote && u && action === "handle_objection" && primaryCondition(u) === "price") action = "negotiate";
+  if (action === "negotiate") {
+    const lever = quote ? nextLever(deps, lead, quote) : undefined;
+    if (!lever) {
+      // Söylenecek her şey söylendi: fiyatı yeniden tartışmayız. Fiyat dışında bir sorusu varsa yanıtlarız,
+      // yoksa susarız ("karar sizin" dedikten sonra üstüne gitmek ısrardır).
+      const other = (u?.questions ?? []).length > 0 && !u?.requests.includes("price");
+      action = other ? "answer" : "wait";
+      if (!other) willSend = false;
+      notes.push("pazarlık kapandı: yeni argüman yok");
+    } else {
+      situation.push(lever.text);
+      lead = { ...lead, leversUsed: [...(lead.leversUsed ?? []), lever.id], negotiationClosed: lever.final };
+      notes.push(`pazarlık: ${lever.id}`);
+    }
+  }
 
   // --- Ticaret: sipariş --------------------------------------------------------
   if (action === "confirm_order") {
@@ -306,10 +350,18 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
       );
     }
     // Tipi bilmiyorsak ve müşteri bir şey sorduysa: cevabın sonunda tipi de sorarız (ayrı mesaj harcanmaz).
+    // Tip sorusu ısrara dönmemeli: toplamda sınırlı (limits.role_asks_per_lead) ve arka arkaya iki mesajda
+    // sorulmaz. Müşteri fiyat sorduysa ya da ilgi gösterdiyse (ask_discovery) soru onun sözüne bağlı olduğu
+    // için sorulur; sınır dolduysa o da sorulmaz, etkinlik anlatılıp karar müşteriye bırakılır.
+    const history = store.history(lead.id);
+    const messageNo = history.filter((m) => m.from === "us").length + 1;
     const roleAsks = lead.roleAsks ?? 0;
     const roleLimit = Number((policy.limits as Record<string, unknown>).role_asks_per_lead ?? 3);
     const unknownType = segmentOf(lead) === undefined && !lead.guarded && !lead.claimedSegment;
-    const askRole = unknownType && ASK_ROLE_WITH.includes(action) && roleAsks < roleLimit;
+    if (unknownType && action === "ask_discovery" && roleAsks >= roleLimit) action = "inform";
+    const askedInLastMessage = lead.roleAskedAt !== undefined && messageNo - lead.roleAskedAt < 2;
+    const askRole = unknownType && ASK_ROLE_WITH.includes(action) && roleAsks < roleLimit && !askedInLastMessage;
+    const asksRole = unknownType && (askRole || action === "ask_discovery" || action === "first_touch");
     const input: ComposeInput = {
       action,
       channel,
@@ -319,8 +371,9 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
       orderState,
       situation,
       mustAnswer: obligated.mustAnswer,
-      history: store.history(lead.id),
+      history,
       askRole,
+      avoidRole: unknownType && !asksRole,
     };
     const generic = genericFirstTouch(deps, input);
     if (generic) {
@@ -330,9 +383,7 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
     } else {
       text = await writeMessage(deps, input, notes);
     }
-    if (text !== null && unknownType && (askRole || action === "ask_discovery" || action === "first_touch")) {
-      lead = { ...lead, roleAsks: roleAsks + 1 };
-    }
+    if (text !== null && asksRole) lead = { ...lead, roleAsks: roleAsks + 1, roleAskedAt: messageNo };
   }
 
   store.logDecision({
@@ -431,6 +482,7 @@ async function placeOrder(
     understanding: t.understanding ?? NEUTRAL_UNDERSTANDING,
     yesVerified,
     expectedTicket: tierFor(segmentOf(lead), deps.catalog.tiers)?.id,
+    expectedQuantity: quantityOf(lead),
   });
   // Teklif, müşterinin (artık) tipine uymayan bir bilet için: o teklifle sipariş açılmaz, doğru biletle yeniden teklif alınır.
   if (!gate.ok && gate.rule === "order_ticket_matches_customer" && quote) {
@@ -527,14 +579,17 @@ async function makeOffer(
     return { ok: false, lead: { ...lead, needsReview: true }, fallback: "wait", situation: [], notes: [`teklif: ${tier.id} istendi, ${quote.ticketType} döndü`] };
   }
   store.saveQuote(quote, today);
-  return { ok: true, lead: { ...lead, activeQuoteId: quote.id }, quote, notes: [] };
+  // Yeni teklif, yeni pazarlık: önceki teklif için söylenen argümanlar bu teklif için sayılmaz.
+  return { ok: true, lead: { ...lead, activeQuoteId: quote.id, leversUsed: [], negotiationClosed: false }, quote, notes: [] };
 }
 
 /** Mesajda geçebilecek tutarlar: liste fiyatları, kampanya değerleri ve o müşterinin teklifi. */
 function allowedNumbers(deps: Deps, quote: Quote | undefined): AllowedNumbers {
   const amounts = deps.catalog.tiers.map((t) => ({ value: t.priceUsd, currency: "USD" }));
   for (const c of deps.catalog.campaigns) if (c.kind === "fixed") amounts.push({ value: c.value, currency: "USD" });
-  for (const value of [quote?.amount, quote?.baseAmount, quote?.discount]) {
+  // Pazarlıkta söylenen "şu kadar daha az ödüyorsunuz" tutarı da teklifin kendisinden türer.
+  const saving = quote?.baseAmount !== undefined ? Math.round((quote.baseAmount - quote.amount) * 100) / 100 : undefined;
+  for (const value of [quote?.amount, quote?.baseAmount, quote?.discount, saving]) {
     if (value !== undefined && quote) amounts.push({ value, currency: quote.currency });
   }
   return { amounts, percents: deps.catalog.campaigns.filter((c) => c.kind === "percent").map((c) => c.value) };
@@ -558,6 +613,53 @@ function ticketContext(deps: Deps, input: ComposeInput): TicketContext {
     offering: OFFERING.includes(input.action) && quote !== undefined,
     offered: quote?.tierName,
   };
+}
+
+const MONTHS_TR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+/** "2027-02-28" → "28 Şubat 2027". */
+const dateTr = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${d} ${MONTHS_TR[m - 1]} ${y}`;
+};
+
+/**
+ * Pazarlıkta sıradaki argüman. Fiyatı yalnızca sunucu belirler ve geçerli kampanya zaten teklifte uygulanmıştır;
+ * bu yüzden "pazarlık" indirim vermek değil, elimizdeki gerçek bilgileri doğru sırayla söylemektir:
+ *   1. indirimin zaten uygulandığı ve ne kadar olduğu (kampanya yoksa: fiyatın sabit olduğu),
+ *   2. onayın ödeme anlamına gelmediği,
+ *   3. kampanyanın son günü (gerçek tarih; yapay aciliyet değil).
+ * Her argüman bir kere söylenir. Argüman bitince ya da tur sınırı dolunca son söz söylenir; ondan sonra `undefined`.
+ */
+function nextLever(deps: Deps, lead: Lead, quote: Quote): { id: string; text: string; final: boolean } | undefined {
+  if (lead.negotiationClosed) return undefined;
+  const used = lead.leversUsed ?? [];
+  const rounds = Number((deps.policy.limits as Record<string, unknown>).negotiation_rounds_per_quote ?? 3);
+  const amount = formatUsd(quote.amount);
+  const saving = quote.baseAmount !== undefined ? Math.round((quote.baseAmount - quote.amount) * 100) / 100 : 0;
+  const campaign = deps.catalog.campaigns.find((c) => c.code === quote.campaignCode);
+
+  const levers: { id: string; text: string }[] = [];
+  if (quote.campaignCode && saving > 0 && quote.baseAmount !== undefined) {
+    levers.push({
+      id: "applied_discount",
+      text: `Bu teklifte ${quote.campaignCode} indirimi zaten uygulanmış durumda: liste fiyatı ${formatUsd(quote.baseAmount)}, sizin fiyatınız ${amount}; yani ${formatUsd(saving)} daha az ödüyorsunuz.`,
+    });
+  } else {
+    levers.push({ id: "fixed_price", text: `Bu bilette kampanya yok ve fiyatı ben değiştiremiyorum; ${amount} herkes için geçerli fiyat.` });
+  }
+  levers.push({ id: "no_payment_now", text: "Onay vermek ödeme yapmak değil: siparişiniz kaydedilir, şu an ödeme alınmaz." });
+  if (campaign && saving > 0 && quote.baseAmount !== undefined) {
+    levers.push({
+      id: "campaign_deadline",
+      text: `${campaign.code} kampanyası ${dateTr(campaign.validTo)} tarihine kadar geçerli; sonrasında liste fiyatı (${formatUsd(quote.baseAmount)}) uygulanır.`,
+    });
+  }
+
+  const next = levers.find((l) => !used.includes(l.id));
+  if (!next || used.length >= rounds) {
+    return { id: "final", text: `Verebileceğim en iyi fiyat ${amount}; bunun altına inemiyorum. Karar sizin; ne zaman isterseniz buradayım.`, final: true };
+  }
+  return { ...next, final: false };
 }
 
 const SEGMENT_TR: Record<string, string> = { founder: "kurucu", investor: "yatırımcı", operator: "profesyonel", student: "öğrenci" };
@@ -699,7 +801,12 @@ function genericFirstTouch(deps: Deps, input: ComposeInput): { text: string; var
 async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): Promise<string | null> {
   const allowed = allowedNumbers(deps, input.quote);
   const tickets = ticketContext(deps, input);
-  const check = (text: string) => checkDraft({ channel: input.channel, text }, input.lead, allowed, tickets);
+  // Tip sorusu gereken mesajda (tipi bilinmeyen müşteri) soru gerçekten sorulmuş olmalı.
+  const needsRole = (input.askRole || input.action === "ask_discovery") && segmentOf(input.lead) === undefined;
+  const check = (text: string): GuardResult => {
+    const base = checkDraft({ channel: input.channel, text }, input.lead, allowed, tickets);
+    return base.ok && needsRole ? checkRoleQuestion(text) : base;
+  };
 
   let text = await deps.brain.compose(input);
   let result = check(text);
@@ -716,6 +823,60 @@ async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): P
   if (!result.ok) {
     notes.push(`şablon da reddedildi (${result.rule}): mesaj gönderilmedi`);
     return null;
+  }
+
+  // Yumuşak denetimler: üslup hataları. Bir kere yeniden yazdırılır; yeni taslak bütün denetimlerden geçiyorsa
+  // o kullanılır, geçmiyorsa ilk taslak kalır (mesaj bu yüzden engellenmez). Teklif ve onay mesajları hariç:
+  // "onaylıyor musunuz" sorusunun tekrarı ayrıca sınırlıdır (confirmation_asks_per_quote).
+  {
+    const offering = OFFERING.includes(input.action);
+    const ours = input.history.filter((m) => m.from === "us").slice(-2).map((m) => m.text);
+    const soft = (draft: string): GuardResult => {
+      // Ödeme hakkında verilmemiş söz: siparişten sonra ne olacağını bilmiyoruz.
+      if (/ödeme[^.!?]*\b(bildir|ilet|gönder|paylaş|ulaş)\w*|payment[^.!?]*\b(send|share|follow|contact|let you know)/iu.test(draft)) {
+        return {
+          ok: false,
+          rule: "no_ungrounded_next_step",
+          detail: "Ödeme adımının, linkinin ya da bilgisinin sonradan iletileceğini söyleme: bunu bilmiyoruz. Yalnızca bildiğini söyle: sipariş kaydedildi, ödeme alınmadı.",
+        };
+      }
+      if (offering) return { ok: true };
+      // Tip sorusu bu mesajda sorulmayacaksa, model kendiliğinden sorduysa da tekrar sayılır.
+      if (input.avoidRole && listsRoleOptions(draft)) {
+        return {
+          ok: false,
+          rule: "no_repeated_question",
+          detail: "Müşterinin ne olduğunu (kurucu, yatırımcı, çalışan, öğrenci) bu mesajda sorma: zaten sorduk, üst üste sormak ısrar olur. Yalnızca yazdığına cevap ver.",
+        };
+      }
+      const repeat = checkRepeatedQuestion(draft, ours);
+      if (!repeat.ok) return repeat;
+      if (/\bprofil|\bsegment|müşteri tipi|katılımcı tipi/iu.test(draft)) {
+        return {
+          ok: false,
+          rule: "plain_language",
+          detail: "\"Profil\", \"segment\", \"tip\" gibi kelimeler müşteriye bir şey anlatmaz. Günlük dille sor: \"Kurucu musunuz, yatırımcı mı, bir şirkette mi çalışıyorsunuz, yoksa öğrenci misiniz?\"",
+        };
+      }
+      if (input.action === "negotiate" && draft.length > 320) {
+        return {
+          ok: false,
+          rule: "negotiate_briefly",
+          detail: "Pazarlık cevabı en çok iki kısa cümle. Teklifin ayrıntılarını (bilet adı, dahil olmayanlar, kampanya açıklaması) tekrar etme; yalnızca \"Durum\"daki tek argümanı söyle.",
+        };
+      }
+      return { ok: true };
+    };
+    const first = soft(text);
+    if (!first.ok) {
+      const retry = await deps.brain.compose({ ...input, rejected: { text, rule: first.rule, detail: first.detail } });
+      if (retry !== text && check(retry).ok && soft(retry).ok) {
+        notes.push(`üslup (${first.rule}): yeniden yazdırıldı`);
+        text = retry;
+      } else {
+        notes.push(`üslup (${first.rule}): düzeltilemedi`);
+      }
+    }
   }
   return text;
 }

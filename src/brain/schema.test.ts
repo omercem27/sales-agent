@@ -216,7 +216,7 @@ describe("gerçek beyin: model cevap vermezse güvenli yol", () => {
 
   test("yazma: reddedilirse güvenli şablon kullanılır", async () => {
     const text = await silent.compose({ action: "ask_discovery", channel: "whatsapp", language: "tr", lead, situation: [], mustAnswer: [], history: [] });
-    assert.match(text, /kurucu, yatırımcı, profesyonel ya da öğrenci/);
+    assert.match(text, /kurucu musunuz, yatırımcı mı, bir şirkette mi çalışıyorsunuz, yoksa öğrenci misiniz/);
   });
 
   test("onay: reddedilirse onaylanmadı sayılır", async () => {

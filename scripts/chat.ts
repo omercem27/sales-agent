@@ -2,10 +2,10 @@
 // Sistemin tamamı çalışır (karar tablosu, sınırlar, denetim, sipariş kapısı); yalnızca
 // organizatör API'sinin yerinde taklidi vardır.
 //
-//   npm run chat                 WhatsApp, kurucu (ABD)
+//   npm run chat                 WhatsApp; müşterinin tipi BİLİNMİYOR (yarışmadaki gerçek durum)
 //   npm run chat -- email        başka kanal
 //   npm run chat -- whatsapp investor        müşteri tipi: founder | investor | operator | student
-//   npm run chat -- whatsapp unknown         kayıtta tip yok: agent jenerik mesajla başlar, tipi cevaplardan öğrenir
+//   npm run chat -- whatsapp founder         kayıtta tipi yazan müşteri (kişiye özel ilk mesaj)
 //   npm run chat -- whatsapp --scripted      MODELSİZ: yalnızca akışı denemek için. Serbest yazılan mesajı ANLAMAZ;
 //                                            yalnızca eval/personas.ts içindeki hazır cevapları tanır. Gerçek deneme
 //                                            için .env dosyasına model anahtarı ekleyip --scripted OLMADAN çalıştır.
@@ -43,7 +43,13 @@ const scripted = args.includes("--scripted");
 const plain = args.filter((a) => !a.startsWith("--"));
 const channel = (plain[0] ?? "whatsapp") as MessageChannel;
 // "unknown": müşteri kaydında tip yok (gerçek listede olduğu gibi); agent tipi cevaplardan öğrenir.
-const segment = plain[1] === "unknown" ? undefined : ((plain[1] ?? "founder") as Segment);
+// Varsayılan "unknown": yarışmadaki gerçek durum budur. Tipi önceden bilinen müşteriyi denemek için tipi yaz.
+const TYPES = ["founder", "investor", "operator", "student"];
+if (plain[1] && plain[1] !== "unknown" && !TYPES.includes(plain[1])) {
+  console.error(`"${plain[1]}" geçerli bir müşteri tipi değil. Seçenekler: unknown (varsayılan), ${TYPES.join(", ")}.`);
+  process.exit(1);
+}
+const segment = !plain[1] || plain[1] === "unknown" ? undefined : (plain[1] as Segment);
 
 if (!scripted && !process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY) {
   console.error(
@@ -79,7 +85,11 @@ const approve = (text: string) => /onayl[ıi]yorum|i confirm|confirmed/i.test(te
 
 const said = args.find((a) => a.startsWith("--say="))?.slice("--say=".length).split("|");
 const rl = said ? undefined : createInterface({ input: process.stdin, output: process.stdout });
-// Girdi kapanırsa (Ctrl+D) soru sonsuza kadar beklemesin.
+// Girdi kapanırsa (Ctrl+D) soru sonsuza kadar beklemesin. Tek bir "kapandı" dinleyicisi vardır: her soruda
+// yenisi eklenirse Node onuncu sorudan sonra "MaxListenersExceededWarning: possible memory leak" uyarısı basar
+// (zararsız bir uyarıydı; agent'la ya da API limitiyle ilgisi yoktu).
+let onClose: (() => void) | undefined;
+rl?.on("close", () => onClose?.());
 const ask = (question: string) =>
   new Promise<string>((resolve) => {
     if (said) {
@@ -87,7 +97,7 @@ const ask = (question: string) =>
       console.log(`${question}${next}`);
       return resolve(next);
     }
-    rl!.once("close", () => resolve("/q"));
+    onClose = () => resolve("/q");
     rl!.question(question).then(resolve, () => resolve("/q"));
   });
 let shownDecisions = 0;

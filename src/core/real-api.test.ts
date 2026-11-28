@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { RealApi, toCampaign, toEvent, toLeadSeed, toTier } from "./real-api.ts";
+import { RealApi, toCampaign, toEvent, toLeadSeed, toTier, normalizeSegment } from "./real-api.ts";
 import { SandboxClient } from "./sandbox-client.ts";
 
 type Reply = { status?: number; body?: unknown };
@@ -172,5 +172,12 @@ describe("görüşme ve mesaj", () => {
   test("gün sayacı başlangıç anından hesaplanır: bir saat bir gün", async () => {
     const { api } = setup([]);
     assert.equal(await api.currentDay(), 3);
+  });
+});
+
+describe("müşteri tipi sunucudan nasıl gelirse gelsin", () => {
+  test("tanınan yazımlar eşlenir; tanınmayan değer 'bilinmiyor' sayılır, tahmin edilmez", () => {
+    assert.deepEqual(["founder", "Founder ", "INVESTOR", "professional", "community"].map(normalizeSegment), ["founder", "founder", "investor", "operator", "operator"]);
+    assert.deepEqual(["unkown", "", "vip", null, 3].map(normalizeSegment), [undefined, undefined, undefined, undefined, undefined]);
   });
 });

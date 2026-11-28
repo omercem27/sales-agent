@@ -35,6 +35,13 @@ export type RealApiOptions = {
 };
 
 const SEGMENTS: Segment[] = ["founder", "investor", "operator", "student"];
+/** Sunucu tipi başka bir yazımla gönderebilir; tanımadığımız değer "bilinmiyor" sayılır, asla tahmin edilmez. */
+const SEGMENT_ALIASES: Record<string, Segment> = { professional: "operator", community: "operator", employee: "operator", cofounder: "founder", "co-founder": "founder" };
+export function normalizeSegment(value: unknown): Segment | undefined {
+  if (typeof value !== "string") return undefined;
+  const key = value.trim().toLowerCase();
+  return SEGMENTS.includes(key as Segment) ? (key as Segment) : SEGMENT_ALIASES[key];
+}
 const COUNTRY_CODES: Record<string, string> = {
   abd: "US", usa: "US", "united states": "US", us: "US",
   almanya: "DE", germany: "DE", hollanda: "NL", netherlands: "NL", fransa: "FR", france: "FR",
@@ -90,7 +97,7 @@ export function toLeadSeed(lead: Json): LeadSeed {
     name: first(lead, "first_name", "name", "full_name"),
     city: first(lead, "city"),
     country: toCountry(lead),
-    segment: SEGMENTS.includes(segment) ? segment : undefined,
+    segment: normalizeSegment(segment),
     budgetUsd: typeof lead.budget_usd === "number" ? lead.budget_usd : undefined,
     crmStage: first(lead, "deal_stage", "stage"),
     keyObjection: first(lead, "key_objection", "objection"),

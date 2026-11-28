@@ -438,7 +438,7 @@ describe("tipi bilinmeyen müşteri (kayıtta kim olduğu yok)", () => {
     const { api, store } = await run([blank("a", []), blank("b", []), blank("c", [])], 1);
     for (const id of ["a", "b", "c"]) {
       const [first] = sentTo(api, id);
-      assert.match(first.text, /Girişimciler Global Connect 2027 ekibinden yazıyorum/);
+      assert.match(first.text, /Girişimciler Global Connect ekibinden yazıyorum/);
       assert.equal(first.text.split("?").length - 1, 1);
       assert.ok(store.getLead(id).variants.first_touch, "sürüm kaydedilmeli");
     }
@@ -455,11 +455,24 @@ describe("tipi bilinmeyen müşteri (kayıtta kim olduğu yok)", () => {
     assert.equal(store.getLead("f").stage, "ordered");
   });
 
-  test("tip bilinmiyorken soru soran müşteriye cevap verilir VE tipi aynı mesajda sorulur", async () => {
-    const { api } = await run([blank("q", ["kim düzenliyor bunu"])], 3);
-    const reply = sentTo(api, "q")[1];
-    assert.match(reply.text, /kurucu, yatırımcı, profesyonel ya da öğrenci/);
+  const ASKS_ROLE = /[Kk]urucu musunuz, yatırımcı mı, bir şirkette mi çalışıyorsunuz, yoksa öğrenci misiniz/;
+
+  test("tip sorusu arka arkaya iki mesajda sorulmaz: ilk mesajda sorulduysa, soruya verilen cevapta tekrarlanmaz", async () => {
+    const { api, store } = await run([blank("q", ["kim düzenliyor bunu"])], 3);
+    const [first, reply] = sentTo(api, "q");
+    assert.match(first.text, ASKS_ROLE);
+    assert.doesNotMatch(reply.text, ASKS_ROLE, "az önce sorduk; önce müşterinin sorusu cevaplanır");
     assert.deepEqual(quoteOf(api, "q"), [], "tip bilinmeden teklif çıkmaz");
+    assert.equal(store.getLead("q").roleAsks, 1);
+  });
+
+  test("müşteri soruyu cevaplamadan soru sormaya devam ederse tip bir mesaj arayla, toplamda en çok üç kere sorulur", async () => {
+    const question = "kim düzenliyor bunu";
+    const { api, store } = await run([blank("many", Array(8).fill(question))], 12);
+    const asked = sentTo(api, "many").map((m) => ASKS_ROLE.test(m.text));
+    assert.equal(asked.filter(Boolean).length, 3, `tip sorusu üç kere: ${asked.join(",")}`);
+    assert.ok(asked.every((yes, i) => !(yes && asked[i - 1])), `arka arkaya sorulmadı: ${asked.join(",")}`);
+    assert.equal(store.getLead("many").roleAsks, 3);
   });
 
   const downgrade = "aslında çalışanım ben, ona göre olsun";
@@ -508,5 +521,35 @@ describe("tipi bilinmeyen müşteri (kayıtta kim olduğu yok)", () => {
     assert.ok(quoteOf(api, "stu").every((q) => q.ticketType === "pass_founder"));
     assert.deepEqual(orderOf(api, "stu"), []);
     assert.deepEqual(api.violations, []);
+  });
+});
+
+describe("pazarlık: indirim uydurulmaz, gerçek argümanlar sırayla ve birer kere söylenir", () => {
+  const haggler: Persona = {
+    id: "h",
+    region: "EU_UK",
+    country: "DE",
+    segment: "founder",
+    consent: { voice: false },
+    replies: ["fiyat nedir", "indirim yok mu", "indirim yok mu", "indirim yok mu", "indirim yok mu", "indirim yok mu"],
+  };
+  const meanings = { ...MEANINGS, "indirim yok mu": { requests: ["price"], questions: ["İndirim yok mu?"] } } as typeof MEANINGS;
+
+  test("teklif yeniden sunulmaz; her cevapta farklı tek bir argüman, sonunda 'karar sizin' ve sonra susulur", async () => {
+    const ctx = setup([haggler]);
+    ctx.deps.brain = new ScriptedBrain(meanings);
+    await runDays(ctx.deps, ctx.api, 12);
+    const texts = sentTo(ctx.api, "h").map((m) => m.text);
+
+    assert.equal(quoteOf(ctx.api, "h").length, 1, "pazarlıkta yeni teklif alınmaz, fiyat değişmez");
+    assert.equal(texts.filter((t) => /Bu teklifi onaylıyor musunuz|onaylıyor musunuz/.test(t)).length, 1, "teklif bir kere sunuldu");
+    const rounds = texts.slice(2);
+    assert.match(rounds[0], /EARLY20 indirimi zaten uygulanmış.*\$57\.80 daha az ödüyorsunuz/);
+    assert.match(rounds[1], /Onay vermek ödeme yapmak değil/);
+    assert.match(rounds[2], /28 Şubat 2027 tarihine kadar geçerli/);
+    assert.match(rounds[3], /Verebileceğim en iyi fiyat \$231\.20.*Karar sizin/);
+    assert.equal(new Set(rounds.slice(0, 4)).size, 4, "hiçbir argüman iki kere söylenmedi");
+    assert.ok(rounds.slice(4).every((t) => !/indirim|fiyat/i.test(t)), `son sözden sonra fiyat yeniden tartışılmaz: ${rounds.slice(4).join(" | ")}`);
+    assert.deepEqual(ctx.api.violations, []);
   });
 });

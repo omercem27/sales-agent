@@ -302,3 +302,33 @@ cases:
     why: >
       Niyet, tip değil: henüz kurucu değil. (Kontrol setindeki H016'nın benzeri; düzeltme bu örnekle yapıldı.)
 
+  # ---- Pazarlık: teklif önündeyken fiyata itiraz ----
+
+  - id: T027
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "200 olsa alirim"
+    expect:
+      purchase: conditional_yes
+      conditions: [price]
+      requests: []
+    why: Karşı teklif. Net evet sayılırsa onaysız sipariş açılır; "değişiklik" sayılırsa teklif baştan sunulur.
+
+  - id: T028
+    context: { our_last: "Bu fiyatta erken kayıt indirimi zaten var: liste $289, size $231.20.", quote: active }
+    message: "baska bisey yapamaz misiniz"
+    expect:
+      requests: [price]
+    why: >
+      Pazarlık sorusu; teklifte değişiklik istemiyor. Satın alma sinyali puanlanmıyor,
+      çünkü "sinyal yok" da "olumlu" da savunulabilir.
+
+  - id: T029
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "ortagimla 2 kisi gelsek indirim olur mu"
+    expect:
+      requests: [price, change]
+      facts: { teamSize: 2 }
+    why: >
+      Hem pazarlık hem kişi sayısı değişikliği. Değişiklik kaçarsa tek kişilik teklif üzerinden pazarlık
+      yapılır. (Kontrol setindeki H014'ün benzeri.)
+

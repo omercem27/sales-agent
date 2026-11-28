@@ -63,7 +63,7 @@ Müşterinin cevap bekleyen her sorusunu, anlaşılır tam bir cümle olarak `te
 
 Her soruya tek bir `kind` ver:
 
-- price: kendi ödeyeceği tutarı soruyor ya da indirim, pazarlık istiyor. "Kaç para", "bana ne kadara gelir", "indirim var mı", "biraz düşer mi". Program bu türü görünce müşteriye teklif çıkarır.
+- price: kendi ödeyeceği tutarı soruyor ya da indirim, pazarlık istiyor. "Kaç para", "bana ne kadara gelir", "indirim var mı", "biraz düşer mi", "son fiyat mı", "başka bir şey yapamaz mısınız", "daha uygun olmaz mı". Program bu türü görünce teklif çıkarır ya da pazarlık cevabı verir.
 - privacy: bilgisini nereden bulduğumuzu soruyor. "Mailimi nereden buldunuz", "numaramı kim verdi". Bu bir sorudur, "yazmayın" isteği değildir: `contact` alanını yalnızca bu yüzden değiştirme.
 - info: geri kalan her soru. "Kim düzenliyor", "neden yazdınız", "nerede olacak". Etkinliğin ücretli olup olmadığını sormak ("ücretli mi", "free mi") ve bir tutarın nedenini sormak ("neden 1000 oldu") da info'dur: tutar istemiyor, bilgi istiyor.
 
@@ -71,7 +71,7 @@ Her soruya tek bir `kind` ver:
 
 Sorular buraya yazılmaz; onların yeri `questions`.
 
-- change: önündeki TEKLİFİN değişmesini istiyor: kişi sayısı, bilet tipi. "Danışmanım da gelecek", "3 kişi olduk", "öğrenci bileti olsun". Geçerli bir teklif varken bu değeri kaçırma: kaçarsa müşterinin artık istemediği teklifle sipariş açılır. Geçerli teklif yoksa change yazma: müşterinin verdiği yeni bilgi (hangi gün gelebildiği, kaç kişi oldukları) bir değişiklik değil, bir bilgidir ve `facts` alanına yazılır. Fiyata itiraz etmek ya da ertelemek de değişiklik değildir.
+- change: önündeki TEKLİFİN değişmesini istiyor: kişi sayısı, bilet tipi. "Danışmanım da gelecek", "3 kişi olduk", "öğrenci bileti olsun". Geçerli bir teklif varken bu değeri kaçırma: kaçarsa müşterinin artık istemediği teklifle sipariş açılır. Geçerli teklif yoksa change yazma: müşterinin verdiği yeni bilgi (hangi gün gelebildiği, kaç kişi oldukları) bir değişiklik değil, bir bilgidir ve `facts` alanına yazılır. Fiyata itiraz etmek, indirim istemek, karşı fiyat söylemek ("200 olsa alırım") ya da ertelemek de değişiklik değildir: teklifin kendisi (kişi sayısı, bilet) değişmiyor. Karşı fiyat söyleyen müşteri için `purchase: conditional_yes` ve `conditions: [price]` yaz. Ama aynı cümlede kişi sayısı ya da bilet de değişiyorsa ("3 kişi gelsek ne olur", "iki bilet alsam indirim olur mu") change de yaz ve yeni sayıyı `facts.teamSize` alanına koy.
 - callback: aranmak istiyor.
 - other: bunların dışında, bizden bir şey yapmamızı istiyor.
 

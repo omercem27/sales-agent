@@ -10,6 +10,7 @@ export { checkClaims } from "./claims.ts";
 export { checkConsent, detectStopRequest } from "./consent.ts";
 export { checkNumbers } from "./numbers.ts";
 export { checkOrder, evidenceInMessage } from "./order.ts";
+export { checkRepeatedQuestion, checkRoleQuestion, listsRoleOptions, questionsIn, sameQuestion } from "./question.ts";
 export { stripQuoted } from "./quoted.ts";
 export { checkTicket, type TicketContext } from "./ticket.ts";
 

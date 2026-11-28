@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import type { Quote } from "../types.ts";
 import { checkClaims } from "./claims.ts";
 import { detectStopRequest } from "./consent.ts";
-import { checkDraft, checkTicket } from "./index.ts";
+import { checkDraft, checkRepeatedQuestion, checkRoleQuestion, checkTicket, listsRoleOptions } from "./index.ts";
 import { checkNumbers, findMoney, findPercents, parseAmount } from "./numbers.ts";
 import { checkOrder, evidenceInMessage, type OrderRequest } from "./order.ts";
 import { stripQuoted } from "./quoted.ts";
@@ -346,5 +346,55 @@ describe("doğru bilet denetimi", () => {
     assert.equal(ok("Etkinlik 15-16 Mayıs'ta İstanbul'da.", ctx), true);
     assert.equal(ok("Student Pass için başvurunuzu ilettim.", { ...ctx, related: ["Student Pass"] }), true);
     assert.equal(ok("Student Pass $89.", { names, offering: false }), true, "tip bilinmiyorsa denetlenecek bir şey yok");
+  });
+});
+
+describe("soru denetimleri", () => {
+  const first = "Merhaba, 15-16 Mayıs'ta İstanbul'da bir etkinlik düzenliyoruz. Etkinlikten en çok neyi beklediğinizi öğrenebilir miyim?";
+
+  test("önceki mesajda sorulan soru aynen tekrarlanamaz", () => {
+    const again = "Biletler şöyle: Founder Pass $289. Bu arada, etkinlikten en çok neyi beklediğinizi öğrenebilir miyim?";
+    const result = checkRepeatedQuestion(again, [first]);
+    assert.equal(result.ok, false);
+    assert.equal(!result.ok && result.rule, "no_repeated_question");
+    assert.equal(checkRepeatedQuestion("Biletler şöyle: Founder Pass $289. Hangisi size uyuyor?", [first]).ok, true);
+    assert.equal(checkRepeatedQuestion(again, []).ok, true, "daha önce sorulmadıysa sorun yok");
+  });
+
+  test("tip sorusu farklı bir cümleyle yeniden sorulabilir, aynı cümleyle sorulamaz", () => {
+    const asked = "Size doğru bilgiyi verebilmem için sizi biraz tanımak isterim: kurucu, yatırımcı, profesyonel ya da öğrenci misiniz?";
+    assert.equal(checkRepeatedQuestion(`Etkinlik iki gün sürüyor. ${asked}`, [asked]).ok, false);
+    const rephrased = "Fiyat profile göre değişiyor: kurucu, yatırımcı, profesyonel ya da öğrenci biletlerinden hangisi size uyuyor?";
+    assert.equal(checkRepeatedQuestion(rephrased, [asked]).ok, true);
+  });
+
+  test("profil seçeneklerini saymak, soru işareti olmasa da tip sorusudur; bilet adları sayılmaz", () => {
+    assert.equal(listsRoleOptions("Hangi tipte katılacağınızı da yazarsanız netleştirebilirim: kurucu, yatırımcı, profesyonel ya da öğrenci."), true);
+    assert.equal(listsRoleOptions("Liste fiyatları: Founder Pass $289, Investor Pass $549, Community Pass $169, Student Pass $89."), false);
+    assert.equal(listsRoleOptions("Etkinlik Türkçe ve İngilizce olarak yapılacak."), false);
+  });
+
+  test("tip sorusu gereken mesaj onu gerçekten sormalı", () => {
+    assert.equal(checkRoleQuestion("Biletler şöyle... Etkinlikten en çok neyi beklediğinizi öğrenebilir miyim?").ok, false);
+    assert.equal(checkRoleQuestion("Kurucu, yatırımcı, profesyonel ya da öğrenci misiniz?").ok, true);
+    assert.equal(checkRoleQuestion("Are you a founder, an investor, a professional or a student?").ok, true);
+    assert.equal(checkRoleQuestion("Kurucu, yatırımcı ve öğrenci biletleri var.").ok, false, "soru yok");
+  });
+});
+
+describe("sipariş kapısı: adet", () => {
+  test("teklifteki adet müşterinin istediği adetle aynı değilse sipariş açılmaz", () => {
+    const quote = { id: "q", leadId: "l", ticketType: "pass_founder", quantity: 1, amount: 231.2, currency: "USD", status: "active" } as const;
+    const request = {
+      lead: { id: "l" },
+      quote,
+      customerMessage: "onaylıyorum",
+      ourRecentMessages: [],
+      understanding: { purchase: "explicit_yes", refersToQuote: "this_quote", evidence: { purchase: "onaylıyorum" }, requests: [], conditions: [] },
+      yesVerified: true,
+    } as Parameters<typeof checkOrder>[0];
+    assert.equal(checkOrder({ ...request, expectedQuantity: 1 }).ok, true);
+    const mismatch = checkOrder({ ...request, expectedQuantity: 2 });
+    assert.equal(!mismatch.ok && mismatch.rule, "order_ticket_matches_customer");
   });
 });

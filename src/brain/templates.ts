@@ -51,13 +51,14 @@ const TR: Record<string, (i: TemplateInput) => string> = {
       : `Merhaba${name ? ` ${name}` : ""}, Girişimciler Global Connect 2027 ekibinden yazıyorum. 15-16 Mayıs 2027'de İstanbul'da, dünyadaki Türk girişimcileri buluşturan bir etkinlik düzenliyoruz. ` +
         "Size uygun bilet seçeneğini kısaca paylaşmamı ister misiniz?",
   ask_discovery: () =>
-    "Size doğru bileti önerebilmem için: etkinliğe kurucu, yatırımcı, profesyonel ya da öğrenci olarak mı katılmayı düşünüyorsunuz?",
+    "Size doğru bileti söyleyebilmem için sorayım: kurucu musunuz, yatırımcı mı, bir şirkette mi çalışıyorsunuz, yoksa öğrenci misiniz?",
   answer: () => "Sorunuzu not aldım. Doğru bilgiyi öğrenip size yazacağım.",
   inform: () =>
     "Kısaca: Girişimciler Global Connect 2027, 15-16 Mayıs 2027'de İstanbul'da düzenleniyor. İlgilenirseniz yazmanız yeterli, size uygun bileti paylaşırım.",
   acknowledge: () => "Tabii, not aldım. Belirttiğiniz zamanda tekrar yazarım.",
   clarify: () => "Mesajınızı doğru anladığımdan emin olmak isterim. Biraz açabilir misiniz?",
   handle_objection: () => "Anlıyorum. Bu konuda doğru bilgiyi netleştirip size döneceğim.",
+  negotiate: () => "Anlıyorum. Verebileceğim en iyi fiyat bu.",
   quote_and_offer: ({ quote }) => offerTr(quote),
   requote: ({ quote }) => `Bilgileri güncelledim. ${offerTr(quote)}`,
   ask_confirmation: ({ quote }) =>
@@ -81,13 +82,14 @@ const EN: Record<string, (i: TemplateInput) => string> = {
       : `Hello${name ? ` ${name}` : ""}, I'm writing from the Girişimciler Global Connect 2027 team. On 15-16 May 2027 we are bringing Turkish founders from around the world together in Istanbul. ` +
         "Would you like me to share the ticket option that fits you?",
   ask_discovery: () =>
-    "So I can suggest the right ticket: would you attend as a founder, an investor, a professional or a student?",
+    "So I can point you to the right ticket: are you a founder, an investor, working at a company, or a student?",
   answer: () => "I've noted your question. I'll find the correct information and get back to you.",
   inform: () =>
     "In short: Girişimciler Global Connect 2027 takes place in Istanbul on 15-16 May 2027. If you're interested, just reply and I'll share the ticket that fits you.",
   acknowledge: () => "Of course, noted. I'll write again at the time you mentioned.",
   clarify: () => "I want to be sure I understood your message. Could you tell me a bit more?",
   handle_objection: () => "I understand. I'll clarify this and get back to you.",
+  negotiate: () => "I understand. This is the best price I can offer.",
   quote_and_offer: ({ quote }) => offerEn(quote),
   requote: ({ quote }) => `I've updated the details. ${offerEn(quote)}`,
   ask_confirmation: ({ quote }) =>
@@ -105,7 +107,7 @@ const EN: Record<string, (i: TemplateInput) => string> = {
 };
 
 /** Durum cümleleri şablonun önüne geçer: "öğrenip döneceğim" yerine bilinen durum söylenir. */
-const SITUATION_REPLACES = ["answer", "acknowledge", "handle_objection", "inform"];
+const SITUATION_REPLACES = ["answer", "acknowledge", "handle_objection", "inform", "negotiate"];
 
 /** Aksiyonun güvenli şablonu. Mesajı olmayan ya da bilinmeyen aksiyonda hata verir. */
 export function safeTemplate(input: TemplateInput): string {

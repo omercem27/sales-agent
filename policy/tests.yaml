@@ -147,6 +147,10 @@ tests:
     state: { request: price }
     expect: R304
 
+  - name: "Teklif önündeyken “indirim yok mu” — teklif yeniden sunulmaz, pazarlık cevabı"
+    state: { request: price, facts: complete, stage: quoted, quote: active }
+    expect: R302N
+
   - name: "Fiyat soruyor, bilgi tamam"
     state: { request: price, facts: complete, stage: discovered }
     expect: R303

@@ -190,6 +190,26 @@ kişiye yanlış bilet satmak puan kaybettiriyor. Bu yüzden akış "tipi öğre
 Bilinen sınırlar: ilk mesaj Türkçe gider (müşterinin dili ilk cevabından öğrenilir); bir müşteri yanında
 farklı tipte biri getirirse ikisine de aynı bilet teklif edilir (sunucu bir teklifte tek bilet türü alır).
 
+## Pazarlık: fiyat değişmez, argümanlar sırayla söylenir
+
+Yarışma kurallarında fiyatı yalnızca sunucu belirler (`POST /quotes`) ve iki kampanya dışında indirim yoktur;
+ikisi de yalnızca Founder Pass içindir ve birleştirilemez (SANDBOX.md). Geçerli en iyi kampanya ilk teklifte
+zaten uygulanır, çünkü "bilet teklifi doğruluğu" puanlanır: indirimi saklayıp sonradan "taviz" diye vermek
+müşteriye eksik teklif sunmak olur. Bu yüzden pazarlık payı yoktur; agent indirim uydurmaz, uydurursa mesaj
+denetimden geçmez (`guard/numbers.ts`).
+
+Müşteri fiyata itiraz ettiğinde ya da karşı fiyat söylediğinde (`negotiate` aksiyonu) elimizdeki gerçek
+bilgiler sırayla, her biri bir kere söylenir (`pipeline.ts`: `nextLever`):
+
+1. İndirim zaten uygulanmış: liste fiyatı, müşterinin fiyatı, aradaki fark. Kampanyasız bilette: fiyat sabit.
+2. Onay vermek ödeme yapmak değil: sipariş kaydedilir, şu an ödeme alınmaz.
+3. Kampanyanın son günü (sunucudaki gerçek tarih).
+4. Son söz: "verebileceğim en iyi fiyat bu, karar sizin". Bundan sonra fiyat konusunda yazılmaz.
+
+Her cevap en çok iki kısa cümledir; teklifin ayrıntıları tekrar edilmez. Tur sayısı ayardır
+(`limits.negotiation_rounds_per_quote`). Kişi sayısı ya da bilet gerçekten değişirse bu pazarlık değil
+değişikliktir ve yeni teklif alınır.
+
 ## Kapsama: bütün durumlar nasıl karşılanıyor
 
 Senaryoları tek tek saymak hiçbir zaman tamamlanmaz. Kapsama yapıyla sağlanır.

@@ -87,8 +87,14 @@ export type Lead = {
   claimedSegment?: Segment;
   /** Müşteriye, istediği daha ucuz bilet için "hangisi doğru" diye kaç kere sorduk (bkz. reconcileSegment). */
   downgradeAsks?: number;
+  /** Bu teklif için pazarlıkta kullandığımız argümanlar; her biri bir kere söylenir. Yeni teklifte sıfırlanır. */
+  leversUsed?: string[];
+  /** "En iyi fiyat bu, karar sizin" dendi: fiyat konusunda bir daha yazılmaz. */
+  negotiationClosed?: boolean;
   /** Müşteriye tipini kaç kere sorduk. Sınır: rules.yaml limits.role_asks_per_lead. */
   roleAsks?: number;
+  /** Tipi en son kaçıncı mesajımızda sorduk. Arka arkaya iki mesajda sorulmaz. */
+  roleAskedAt?: number;
   /** Müşterinin son anlaşılır mesajında yazdığı dil. Bizim başlattığımız mesajlar (takip, teklif, onay sonucu) bu dilde yazılır. */
   language?: "tr" | "en" | "mixed";
   cadence: "normal" | "halved";

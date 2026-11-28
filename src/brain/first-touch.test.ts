@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { SEED_TIERS } from "../../eval/seed.ts";
-import { checkClaims } from "../guard/index.ts";
+import { checkClaims, checkRoleQuestion } from "../guard/index.ts";
 import { firstTouchStats, isBlankLead, loadFirstTouchVariants, pickVariant, renderVariant } from "./first-touch.ts";
 
 const variants = loadFirstTouchVariants();
@@ -16,6 +16,10 @@ describe("jenerik ilk mesaj", () => {
         assert.equal(text.split("?").length - 1, 1, `${v.id}: tek soru olmalı`);
         assert.equal(checkClaims(text).ok, true, `${v.id}: yasak vaat`);
         assert.doesNotMatch(text, /ilgilenmiyorsanız|not interested|unsubscribe/i, `${v.id}: vazgeçmeye davet`);
+        // Müşteri etkinliği ilk kez duyuyor: soru etkinlik hakkında değil, kendisi hakkında olmalı.
+        assert.equal(checkRoleQuestion(text).ok, true, `${v.id}: kurucu mu, yatırımcı mı, çalışan mı, öğrenci mi diye açıkça sormalı`);
+        assert.doesNotMatch(text, /profil|segment/i, `${v.id}: müşterinin anlamayacağı kelime`);
+        assert.doesNotMatch(text, /bekli(yor|rdi)|expect/i, `${v.id}: etkinlik hakkında soru`);
       }
     }
   });
@@ -33,7 +37,7 @@ describe("jenerik ilk mesaj", () => {
     assert.match(text, /^Merhaba Elif,/);
     assert.match(text, /\$89 ile \$549/);
     assert.equal(renderVariant(priced, "tr", {}, []), undefined);
-    assert.match(renderVariant(variants[0], "en", {}, [])!, /^Hello, /);
+    assert.match(renderVariant(variants[0], "en", {}, [])!, /^Hi, /);
   });
 
   test("hiçbir şey bilmediğimiz müşteri: tip, çekince ve CRM bilgisi yok", () => {

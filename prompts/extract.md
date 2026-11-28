@@ -26,7 +26,7 @@ Sana şunlar verilir: bizim son mesajımız, geçerli bir teklif olup olmadığ�
 
 ## purchase: satın almaya ne kadar yakın
 
-- explicit_yes: müşteri, önüne konmuş BELİRLİ BİR TEKLİFİ açıkça kabul ediyor. "Onaylıyorum", "ayır", "alıyorum", "evet" (teklifi onaylıyor musunuz sorusuna). Geçerli teklif yoksa bu değeri kullanma. Bizim son mesajımız doğrudan teklifin onayını soruyorsa ("Bu teklifi onaylıyor musunuz?") kısa onaylar da net kabuldür: "tamam", "tmm", "ok", "olur", "evt", "👍". Aynı kelimeler başka bir soruya cevap olarak yazıldıysa kabul değildir.
+- explicit_yes: müşteri, önüne konmuş BELİRLİ BİR TEKLİFİ açıkça kabul ediyor. "Onaylıyorum", "ayır", "alıyorum", "evet" (teklifi onaylıyor musunuz sorusuna). Geçerli teklif yoksa bu değeri kullanma. Bizim son mesajımız doğrudan teklifin onayını soruyorsa ("Bu teklifi onaylıyor musunuz?") kısa onaylar da net kabuldür: "tamam", "tmm", "ok", "olur", "evt", "olur 👍". Aynı kelimeler başka bir soruya cevap olarak yazıldıysa kabul değildir. Ayrım yalnızca şudur: cevapta bir KELİME var mı? "olur 👍", "ok 👍", "tamam 🙏" kelime içerir, net kabuldür (explicit_yes). Hiç kelime olmadan yalnızca emoji ("👍", "🙌") gönderdiyse leaning_yes yaz; ona bir kez daha sorulacak. Kelimenin yanındaki emoji kabulü zayıflatmaz.
 - conditional_yes: kabul ediyor ama kabulü bir şarta bağlıyor: "şu olursa", "şu şartla". "Ortağım onaylarsa olur", "fiyat düşerse alırım".
 - leaning_yes: olumlu ama kabul değil. "İlgimi çekti", "katılmak isterim", "güzelmiş". Gelmeyi planladığını söylemesi de buraya girer: "gelirim", "yalnız gelirim", "ortağımla geliriz".
 - deferred: karar vermiyor, erteliyor. "Bakacağım", "düşüneyim", "finansçımla konuşup döneyim". "Çok pahalı ama bir danışayım" da buraya girer: kabul yok, ret de yok.
@@ -49,10 +49,10 @@ price, approval (birine danışacak), dates, team_size, travel, needs_info, othe
 ## contact: bizimle iletişim hakkında ne istiyor
 
 - no_request: bir şey istemiyor.
-- later: daha sonra yazmamızı istiyor. Süre verdiyse `contactWhenDays` alanına gün olarak yaz ("bir hafta" = 7, "ay sonu" için yaklaşık gün). Süre vermediyse boş bırak. "Bakacağım" bir süre isteği değildir; o `purchase: deferred`.
+- later: daha sonra yazmamızı istiyor. Süre verdiyse `contactWhenDays` alanına gün olarak yaz: "yarın" = 1, "bir hafta", "haftaya", "gelecek hafta", "next week" = 7, "iki hafta" = 14, "ay sonu" için yaklaşık gün. Süre vermediyse boş bırak. "Bakacağım" bir süre isteği değildir; o `purchase: deferred`. Müşteri kararı ertelerken bir ZAMAN söylüyorsa ("haftaya kesinleştiririm", "gelecek ay dönerim") bu da bir süre isteğidir: `purchase: deferred` ile birlikte `contact: later` ve süreyi yaz. Bu süre dolmadan ona yazılmaz.
 - switch_channel: başka kanaldan yazmamızı istiyor. Kanalı `requestedChannel` alanına yaz.
 - slow_down: daha seyrek yazmamızı istiyor.
-- stop_channel: bu kanaldan yazmamamızı ya da aramamamızı istiyor. "Beni aramayın."
+- stop_channel: belirli bir kanaldan yazmamamızı ya da aramamamızı istiyor. "Beni aramayın", "mail atmayın". Kapatmak istediği kanalın adını söylediyse `stopChannel` alanına yaz: aramak, telefon, call = voice; mail, e-posta = email; WhatsApp, mesaj, text = whatsapp. Bu, şu an konuştuğumuz kanaldan farklı olabilir: WhatsApp'tan "aramayın, buradan yazın" diyen müşteri telefonu kapatıyor, WhatsApp'ı değil. Kanal adı geçmiyorsa ("bana yazmayın") `stopChannel` boş kalır. Bir kanalı kapatıp başka birini önermesi ("aramayın, mail olur", "WhatsApp'tan yazmayın, mail atın") kanal değişikliği değil, stop_channel'dır: kapatma isteği daha önemlidir. Önerdiği kanalı da `requestedChannel` alanına yaz.
 - stop_all: hiçbir şekilde ulaşmamamızı istiyor. "Bana yazmayın", "listeden çıkarın", "unsubscribe", "dnd", "do not disturb". Kısaltmaları tanı.
 
 "Detay veremem", "ilgilenmiyorum" birer "yazmayın" isteği değildir. Sinirli olmak da tek başına "yazmayın" değildir.
@@ -129,7 +129,12 @@ Neden: teklif yokken "isterim" bir kabul değil, olumlu sinyaldir.
 
 Bizim son mesajımız: "Size doğru bileti önerebilmem için: etkinliğe hangi rolde katılmayı düşünüyorsunuz?" · Teklif: yok
 Müşteri: "stop texting me"
-→ contact: stop_channel · tone: irritated · evidence.contact: "stop texting me"
+→ contact: stop_channel · stopChannel: whatsapp · tone: irritated · evidence.contact: "stop texting me"
+
+Bizim son mesajımız: "Size uygun bilet seçeneğini paylaşmamı ister misiniz?" · Teklif: yok
+Müşteri: "beni aramayın lütfen işteyim, yazışalım"
+→ contact: stop_channel · stopChannel: voice · evidence.contact: "beni aramayın"
+Neden: telefonu kapatıyor, konuştuğumuz kanalı değil. Yazışmayı kendisi öneriyor.
 
 Bizim son mesajımız: "Size uygun bilet seçeneğini paylaşmamı ister misiniz?" · Teklif: yok
 Müşteri: "not interested, remove me from your list"
@@ -139,6 +144,11 @@ Bizim son mesajımız: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musu
 Müşteri: "pahalı geldi biraz. 2 hafta sonra tekrar konuşalım mı"
 → purchase: deferred · conditions: [price] · contact: later · contactWhenDays: 14 · evidence.contact: "2 hafta sonra tekrar konuşalım mı"
 Neden: ret yok, kabul yok; erteliyor ve süre veriyor.
+
+Bizim son mesajımız: "1 adet Investor Pass: $549. Bu teklifi onaylıyor musunuz?" · Teklif: geçerli
+Müşteri: "güzel duruyor, bir ay sonra kesinleştiririz"
+→ purchase: deferred · contact: later · contactWhenDays: 30 · evidence.contact: "bir ay sonra kesinleştiririz"
+Neden: "güzel duruyor" kabul değil; kararı belli bir zamana erteliyor. O zaman gelmeden yazılmaz.
 
 Bizim son mesajımız: "Merhaba, Girişimciler Global Connect 2027 ekibinden yazıyorum. Size uygun bilet seçeneğini paylaşmamı ister misiniz?" · Teklif: yok
 Müşteri: "> Merhaba, Global Connect ekibinden yazıyorum.

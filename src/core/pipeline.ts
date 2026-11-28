@@ -99,6 +99,8 @@ async function understand(deps: Deps, lead: Lead, rawText: string, ourMessages: 
   const stop = detectStopRequest(own);
   if (stop && understanding.contact !== "stop_all") {
     understanding.contact = stop.scope === "all" ? "stop_all" : "stop_channel";
+    // Ağ kanalın adını yakaladıysa ve model bir kanal söylemediyse ağınki geçerli.
+    if (stop.channel && !understanding.stopChannel) understanding.stopChannel = stop.channel;
   }
   return understanding;
 }

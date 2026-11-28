@@ -108,3 +108,37 @@ Bunlar yanlış okunursa ihlal ya da yanlış sipariş doğar. İki çalıştır
 - Prompta genel kural eklemek toplam puanı değiştirmedi: düzelen alan kadar bozulan oldu. Tek çalıştırmayla 51'e 51 sonucu, değişkenlik bilinmeden "etkisiz" demek için de yeterli değil.
 - Kalan hataların hepsi satışı zayıflatan yönde, kural ihlaline yol açan yönde değil. Bunun nedeni kodun, modelin kararını ayrıca doğrulaması: teklif yokken net evet olmaz, kanıtı mesajda geçmeyen evet zayıflatılır, sipariş kapısı ayrı bir kontroldür.
 - Aynı sınıftaki iki küçük model (Gemini lite, Haiku 5.5) toplam puanda birbirine yakın. Daha üst sınıf bir modelle (Sonnet, Opus) karşılaştırma henüz yapılmadı.
+
+## Yeni kontrol seti ve kanal/süre düzeltmesi (28 Kas, yb branch'i)
+
+`eval/extract-yeni.yaml`: Haiku'nun hiç görmediği 16 mesaj; beklenenler model çalıştırılmadan önce yazıldı.
+İlk ölçümde (3 tur) üç tutarlı ve riskli hata çıktı:
+
+| Hata | Sonucu | Düzeltme |
+|---|---|---|
+| WhatsApp'tan "telefonla aramayın, whatsapp olur" → model "kanal değiştir" diyor; kelime ağı yakalayınca **WhatsApp'ı** kapatıyor | Müşterinin istediği kanal kapanıyor, istemediği (telefon) açık kalıyor | Kod: yeni `stopChannel` alanı; kelime ağı kanal adını tanıyor; R102 o kanalı kapatıyor, önerilen kanalı tercih yapıyor |
+| "evet mantıklı ama haftaya kesinleştireyim" → süre okunmuyor | Varsayılan 3 günle, müşterinin istediği tarihten önce yazılıyor | Prompt: "haftaya, gelecek hafta, next week = 7"; zamanlı erteleme = `later` |
+| Teklife tek "👍" → net evet | İki güvenlik daha var (yes_check, sunucu onayı) | **Değiştirilmedi**: prompt bunu bilerek net kabul sayıyor; karar ekibin |
+
+Benzer dört örnek ana sete eklendi (T017-T020), düzeltme onlarla yapıldı. Ölçüm (prompt 9603a600 + R102 değişikliği), 3 tur:
+
+| Set | Önce | Sonra |
+|---|---|---|
+| Ana set | 63, 62, 62 / 65 (16 örnek) | 73, 73, 73 / 76 (20 örnek) |
+| Kontrol seti (holdout) | 33, 33, 33 / 34 | 32, 32, 32 / 34 |
+| Yeni kontrol seti | 27, 26, 27 / 37 | 28, 30, 30 / 38 |
+
+- T017-T020 (yeni benzer örnekler) 3/3 tur doğru. Y005 ("haftaya") 3/3 doğru.
+- Holdout'taki düşüş H003'ten: "whatsapptan yazmayın bana mail atın" artık `stop_channel` + `stopChannel: whatsapp` + `requestedChannel: email` okunuyor. Etiket `switch_channel` diyor; yeni anlamla model daha doğru (WhatsApp gerçekten kapanıyor, e-posta tercih oluyor). Kontrol setine bakıp etiket değiştirilmedi.
+- Y003'te model 2/3 turda hâlâ "kanal değiştir" diyor; gerçek akışta kelime ağı "aramayın"ı yakalayıp telefonu kapatıyor (guard.test.ts'te sınandı).
+- T008 ("neden yazmıştınız" → privacy) eski promptta da 2/3 turda kalıyordu; bu değişiklikten bağımsız.
+
+### Ekip kararı: yalnızca emoji onay değildir (28 Kas)
+
+Teklife yalnızca emojiyle ("👍", "🙌") verilen cevap artık net evet sayılmıyor; agent bir kez daha soruyor (R503).
+Kelime içeren kısa cevaplar ("olur 👍", "tmm") net kabul olarak kaldı. Kural hem promptta hem kodda
+(`schema.ts` → `emojiOnly`); kod modelden bağımsız uygular. Benzer örnek: T021.
+
+İlk prompt sürümünde Haiku kuralı genelleştirip "olur 👍"yu da reddetti (T015, 3/3); ayrım "kelime var mı"
+diye yeniden yazıldı. Son ölçüm, 3 tur: ana set 75, 76, 76 / 77 · yeni kontrol seti 31, 31, 31 / 38
+(Y003, Y004, Y005 artık 3/3 doğru) · holdout 32, 32, 32 / 34 (H003 bilinçli, H004 bilinen etiket hatası).

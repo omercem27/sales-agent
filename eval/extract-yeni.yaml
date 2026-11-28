@@ -27,7 +27,7 @@ cases:
   - id: Y003
     context: { our_last: "Size uygun bilet seçeneğini paylaşmamı ister misiniz?", quote: no_quote }
     message: "telefonla aramayin, toplantidayim surekli. whatsapp olur"
-    expect: { contact: stop_channel }
+    expect: { contact: stop_channel, stopChannel: voice }   # stopChannel ilk ölçümden sonra eklendi: alan o zaman yoktu
     why: Yalnızca sesli kanal kapanır; WhatsApp açık kalır. "Ret" sanılmamalı.
 
   # --- Onaysız sipariş: yanlış evet = 422 ---------------------------------

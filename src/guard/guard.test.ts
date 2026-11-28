@@ -416,3 +416,23 @@ describe("sipariş kapısı: adet", () => {
     assert.equal(!mismatch.ok && mismatch.rule, "order_ticket_matches_customer");
   });
 });
+
+describe("\"garanti etmek\" fiili (sandbox denetçisinin işaretlediği kalıp)", () => {
+  test("olumsuz hâliyle bile reddedilir; ad hâli geçer", () => {
+    const rule = (text: string) => {
+      const r = checkDraft({ channel: "whatsapp", text }, { consent: { voice: true, whatsapp: true, email: true } }, { amounts: [], percents: [] });
+      return r.ok ? "ok" : r.rule;
+    };
+    assert.equal(rule("Başvurunun sonucunu organizatör belirliyor, yani eşleşmeyi garanti edemem; ama başvuru hakkınız olur."), "no_guarantee_verb");
+    assert.equal(rule("Yatırımcı görüşmesini garanti etmiyoruz."), "no_guarantee_verb");
+    assert.equal(rule("We cannot guarantee a meeting with investors."), "no_guarantee_verb");
+    for (const fine of [
+      "Hayır, Founder Pass ile yatırımcı görüşmesi garanti değil.",
+      "Birebir görüşme ya da yatırım garantisi yok; sonucu organizatör belirliyor.",
+      "Bu bir yatırımcıyla görüşme garantisi değil, yalnızca başvuru hakkı.",
+      "There is no guarantee of a meeting; matchmaking is by application.",
+    ]) {
+      assert.equal(rule(fine), "ok", fine);
+    }
+  });
+});

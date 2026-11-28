@@ -159,6 +159,10 @@ export class FakeApi implements SalesApi {
     return this.day;
   }
 
+  async orderedLeadIds(): Promise<string[]> {
+    return [...new Set(this.orders.map((o) => o.leadId))];
+  }
+
   async listLeads(): Promise<LeadSeed[]> {
     return [...this.personas.values()].map((p) => ({
       id: p.id,

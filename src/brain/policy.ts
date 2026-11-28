@@ -69,13 +69,27 @@ export function layerOf(ruleId: string): number {
   return Number(ruleId[1]);
 }
 
+/**
+ * Sınırlar ortam değişkeniyle geçici olarak değiştirilebilir: LIMIT_<AD>, büyük harfle.
+ * Örnek: LIMIT_REPLIES_EXEMPT_FROM_DAILY_CAP=true npm start. Dosyadaki değer değişmez; deneme içindir.
+ */
+function withEnvOverrides<T extends Record<string, unknown>>(limits: T): T {
+  const out: Record<string, unknown> = { ...limits };
+  for (const key of Object.keys(limits)) {
+    const value = process.env[`LIMIT_${key.toUpperCase()}`];
+    if (value === undefined || value === "") continue;
+    out[key] = value === "true" ? true : value === "false" ? false : Number.isFinite(Number(value)) ? Number(value) : value;
+  }
+  return out as T;
+}
+
 export function loadPolicy(path: string = DEFAULT_PATH): Policy {
   const raw = parse(readFileSync(path, "utf8")) as Record<string, any>;
   const policy: Policy = {
     version: raw.version,
     dimensions: { ...raw.dimensions.message, ...raw.dimensions.lead },
     actions: raw.actions,
-    limits: raw.limits,
+    limits: withEnvOverrides(raw.limits),
     rules: raw.rules,
     raw,
   };

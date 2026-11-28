@@ -179,14 +179,15 @@ function toQuote(q: QuoteResponse): Quote {
 export function toEvent(event: Json): ApiEvent {
   const eventId = first(event, "event_id", "id");
   const type = String(first(event, "event_type", "type") ?? "");
-  const leadId = first(event, "lead_id") ?? first(event.data ?? {}, "lead_id");
+  // Gerçek olaylarda ayrıntı "payload" içindedir: { event_type, lead_id, payload: { text, channel, ... } }.
+  const payload = event.payload ?? event.message ?? event.data ?? {};
+  const leadId = first(event, "lead_id") ?? first(payload, "lead_id");
 
   if (type === "message.received") {
-    const message = event.message ?? event.data ?? {};
-    return { kind: "message", eventId, leadId, channel: first(event, "channel") ?? message.channel, text: String(first(message, "text", "body") ?? "") };
+    return { kind: "message", eventId, leadId, channel: first(event, "channel") ?? payload.channel, text: String(first(payload, "text", "body") ?? "") };
   }
   if (type === "eligibility.approved" || type === "eligibility.rejected") {
-    const data = event.request ?? event.data ?? event;
+    const data = event.payload ?? event.request ?? event.data ?? event;
     return { kind: "eligibility", eventId, leadId, tierId: first(data, "tier_id"), approved: type.endsWith("approved") };
   }
   return { kind: "other", eventId, type, leadId };
@@ -218,6 +219,11 @@ export class RealApi implements SalesApi {
 
   async listLeads(): Promise<LeadSeed[]> {
     return (await this.client.leads()).map(toLeadSeed);
+  }
+
+  async orderedLeadIds(): Promise<string[]> {
+    const orders = await this.client.orders();
+    return [...new Set(orders.filter((o) => !/cancel|reject/i.test(String((o as Json).state ?? ""))).map((o) => String((o as Json).lead_id)))];
   }
 
   async tiers(): Promise<Tier[]> {

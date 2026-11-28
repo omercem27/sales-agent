@@ -129,7 +129,7 @@ export class Store {
   // ---- müşteriler ----------------------------------------------------------
 
   /** API'den gelen müşteriyi ilk kez görüyorsak kaydeder; varsa dokunmaz. */
-  addSeed(seed: LeadSeed): void {
+  addSeed(seed: LeadSeed, hasOrder = seed.crmStage === "booked"): void {
     const lead: Lead = {
       id: seed.id,
       region: seed.region,
@@ -142,7 +142,7 @@ export class Store {
       crmStage: seed.crmStage,
       keyObjection: seed.keyObjection,
       crm: publicProfile(seed.profile),
-      ...initialFromCrm(seed.crmStage),
+      ...initialFromCrm(seed.crmStage, hasOrder),
       facts: { objections: [] },
       fatigue: "normal",
       consent: seed.consent,

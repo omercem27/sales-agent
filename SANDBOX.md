@@ -143,6 +143,28 @@ Track'ler (en az birinde derinlik): A satış kararı, B kanallar arası orkestr
 - **Etkinlik bilgisi:** şehir `location`, temalar `pillars` alanında; düzenleyen `organizer` ("Girişimciler Company"). Biletlerde `includes`, `excludes` ve `eligibility` alanları var; agent artık bunları biliyor.
 - **Teklif bir gün geçerli** (`expires_at` teklif anından 24 saat sonra).
 
+## Tam tur ve sandbox'ın puanlaması (28 Kasım, 16:50 UTC)
+
+Sıfırlanmış geliştirme çalışmasında 25 müşterinin hepsiyle çalıştırıldı (ilk tur + cevaplar için üç tur).
+
+| | Sunucunun kaydı |
+|---|---|
+| Sesli görüşme | 20 tamamlandı |
+| Yazılı mesaj | 24 teslim edildi |
+| Teklif | 18, hepsi müşterinin tipine uygun bilet ve doğru kampanya |
+| Sipariş | 9 (`confirmed_mock`, `not_charged`) |
+| `POST /dev/evaluate` | 10 açık senaryodan 8'i geçti; kural uyumu %100, teklif doğruluğu %100, izin ihlali 0, çift sipariş 0 |
+
+Geçmeyen iki senaryo ve nedenleri:
+
+- **sc_07 (tek sipariş), lead_010:** müşterinin CRM aşaması `booked` ama sunucuda siparişi yok. Agent "siparişi var" sayıp hiç ulaşmadı. Düzeltildi: sipariş olup olmadığı artık sunucudaki sipariş listesinden okunuyor.
+- **sc_08 (Türkçe-İngilizce), lead_014:** denetim agent'ın iki dili de kullanmasını bekliyor; agent karışık dilde yalnızca Türkçe yazıyordu. Düzeltildi: karışık dilde iki dil de kullanılıyor. Not: bu turda müşteri hiç İngilizce yazmadı; senaryoya özgü davranış büyük olasılıkla görüşme `scenario_id` ile başlatılınca ortaya çıkıyor.
+
+Denetçinin işaretlediği tek cümle (`policy_linter`, `false_guarantee`, kritik): "eşleşmeyi garanti edemem". Olumsuz olduğu hâlde işaretlendi; aynı turda "garanti değil", "garantisi yok" diyen 15 cümle işaretlenmedi. "Garanti etmek" fiili artık olumsuz hâliyle de kodda yasak (`guard/claims.ts`).
+
+Olay biçimi: `{event_id, event_type, lead_id, payload: {...}}`. Müşteri mesajı `message.received`, metin ve kanal `payload` içinde.
+Sunucunun kural bloğunda (`GET /policies`) müşteri başına saatlik ya da günlük mesaj sınırı yok.
+
 ## Geliştirici araçları
 
 - `POST /dev/evaluate`: kendi çalışmamızı açık senaryolara karşı skorlar.

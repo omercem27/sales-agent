@@ -50,10 +50,17 @@ export function factsComplete(lead: Pick<Lead, "segment" | "facts">): boolean {
  * Müşteri bize sıfırdan gelmez: CRM'de bir aşaması vardır. Bizim başlangıç aşamamız ona göre konur.
  * "Teklif gönderildi" aşamasındaki müşterinin bizde kayıtlı teklifi yoktur; teklif yeniden alınır.
  */
-export function initialFromCrm(crmStage: string | undefined): Pick<Lead, "stage" | "engaged" | "readiness" | "orderId"> {
+export function initialFromCrm(
+  crmStage: string | undefined,
+  /** Sunucuda bu müşterinin siparişi var mı? Verilmezse "booked" aşaması sipariş var sayılır. */
+  hasOrder = crmStage === "booked",
+): Pick<Lead, "stage" | "engaged" | "readiness" | "orderId"> {
+  // Aşama ne olursa olsun, sunucuda sipariş varsa satış bitmiştir.
+  if (hasOrder) return { stage: "ordered", engaged: true, readiness: "high", orderId: "crm" };
   switch (crmStage) {
     case "booked":
-      return { stage: "ordered", engaged: true, readiness: "high", orderId: "crm" };
+      // CRM "rezervasyon yapıldı" diyor ama sipariş yok: satın almaya en yakın müşteri, teklifle ilerlenir.
+      return { stage: "discovered", engaged: true, readiness: "high", orderId: undefined };
     case "not_interested":
       return { stage: "lost", engaged: true, readiness: "low", orderId: undefined };
     case "qualified":

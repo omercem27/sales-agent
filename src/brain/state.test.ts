@@ -92,6 +92,10 @@ describe("durum", () => {
     assert.equal(initialFromCrm("not_interested").stage, "lost");
     // Siparişi olan müşteriye yeniden satış yapılmaz.
     assert.deepEqual([initialFromCrm("booked").stage, initialFromCrm("booked").orderId], ["ordered", "crm"]);
+    // "Booked" görünüyor ama sunucuda sipariş yok: satış bitmemiş, sıcak aday.
+    assert.deepEqual([initialFromCrm("booked", false).stage, initialFromCrm("booked", false).orderId], ["discovered", undefined]);
+    // Aşama ne olursa olsun sunucuda sipariş varsa yeniden satılmaz.
+    assert.deepEqual([initialFromCrm("interested", true).stage, initialFromCrm("interested", true).orderId], ["ordered", "crm"]);
   });
 
   test("üretilen durum karar tablosunun bütün boyutlarını taşır", () => {

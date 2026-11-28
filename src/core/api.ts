@@ -57,6 +57,8 @@ export interface SalesApi {
   currentDay(): Promise<number>;
 
   listLeads(): Promise<LeadSeed[]>;
+  /** Sunucuda siparişi bulunan müşterilerin kimlikleri. CRM aşaması "booked" olsa da siparişin gerçekten var olup olmadığı buradan anlaşılır. */
+  orderedLeadIds(): Promise<string[]>;
   tiers(): Promise<Tier[]>;
   campaigns(): Promise<Campaign[]>;
   pollEvents(cursor?: string): Promise<{ events: ApiEvent[]; cursor: string }>;

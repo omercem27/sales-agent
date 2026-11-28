@@ -129,7 +129,8 @@ const block = (tag: string, body: string) => `<${tag}>\n${body}\n</${tag}>`;
 /** Dil talimatı açık yazılır: notların hepsi Türkçe olduğu için küçük modeller İngilizce konuşmada Türkçeye kayıyordu. */
 const LANGUAGE_NOTE = {
   tr: "Türkçe",
-  mixed: "Türkçe (müşteri araya İngilizce terimler katıyor; onun terimlerini çevirme)",
+  mixed:
+    "Türkçe ve İngilizce karışık: müşteri iki dili birlikte kullanıyor, sen de öyle yap. Ana dil Türkçe olsun, ama en az bir cümleyi İngilizce yaz (İngilizce sorduğu ya da söylediği kısma İngilizce karşılık ver). Onun kullandığı İngilizce terimleri çevirme. Konu ve bildiklerimiz dil değişse de aynı kalır.",
   en: "English. Write the ENTIRE message in English, including the subject line. The notes you were given are in Turkish: translate them, do not copy them.",
 } as const;
 

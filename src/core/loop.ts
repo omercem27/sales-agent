@@ -73,7 +73,10 @@ export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<Day
   await refreshCatalog(deps);
 
   if (store.getMeta("seeded") !== "1") {
-    for (const seed of await api.listLeads()) store.addSeed(seed);
+    // CRM'de "booked" görünen müşterinin sunucuda siparişi olmayabilir (açık senaryo sc_07'nin müşterisi böyle):
+    // siparişi yoksa satış bitmemiştir, müşteri sıcak bir aday olarak ele alınır.
+    const ordered = new Set(await api.orderedLeadIds());
+    for (const seed of await api.listLeads()) store.addSeed(seed, ordered.has(seed.id));
     store.setMeta("seeded", "1");
   }
 

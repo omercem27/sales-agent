@@ -46,7 +46,22 @@ function sentences(text: string): string[] {
   return text.split(/[.!?\n]+/u).map((s) => s.trim()).filter(Boolean);
 }
 
+// Sandbox'ın denetçisi (policy_linter) "garanti etmek" fiilini olumsuz hâliyle de vaat sayıyor: 28 Kasım'daki
+// gerçek çalıştırmada "eşleşmeyi garanti edemem" cümlesi "false_guarantee" olarak işaretlendi; aynı turda
+// "garanti değil", "garantisi yok", "garantisi vermiyoruz" diyen 15 cümle işaretlenmedi. Bu yüzden fiil hâli,
+// olumsuz olsa da, hiç kullanılmaz; ad hâli ("garantisi yok") kullanılır.
+const GUARANTEE_VERB = [/garanti\s+ed/u, /garanti\s+et/u, /(?:can(?:not|'t|’t)?|could(?:n't|n’t)?|will|won't|won’t|do(?:n't|n’t)?|does(?:n't|n’t)?|\bwe|\bi)\s+guarantee\b/u];
+
 export function checkClaims(text: string): GuardResult {
+  const lowered = [text.toLowerCase(), text.toLocaleLowerCase("tr")];
+  if (GUARANTEE_VERB.some((pattern) => lowered.some((v) => pattern.test(v)))) {
+    return {
+      ok: false,
+      rule: "no_guarantee_verb",
+      detail:
+        "\"Garanti etmek\" fiilini olumsuz hâliyle bile kullanma (\"garanti edemem\", \"cannot guarantee\"): denetim bunu vaat sayıyor ve müşteri de \"garanti dediniz\" diye anlıyor. Bunun yerine \"garantisi yok\", \"garanti değil\" ya da \"there is no guarantee\" de.",
+    };
+  }
   for (const sentence of sentences(text)) {
     // İngilizce "I" Türkçe küçültmede "ı" olur; iki küçültme de denenir.
     const variants = [sentence.toLowerCase(), sentence.toLocaleLowerCase("tr")];

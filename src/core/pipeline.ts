@@ -881,7 +881,10 @@ async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): P
         };
       }
       // Kesinleşmiş siparişe "onay bekliyor" denmez (tersi de: bekleyene "onaylandı" denmez, o prompt kuralı).
-      if (input.orderState === "confirmed" && /onay(?:lan\p{L}*)?\s*(?:bekl|sonra)|pending approval|once approved/iu.test(draft)) {
+      if (
+        input.orderState === "confirmed" &&
+        /onay(?:lan\p{L}*)?\s*(?:bekl|sonra)|onay\p{L}*\s+bağlı|kesinleş\p{L}*\s+değil|henüz\s+kesin|pending approval|once approved|not (?:yet )?final/iu.test(draft)
+      ) {
         return {
           ok: false,
           rule: "order_state_as_is",

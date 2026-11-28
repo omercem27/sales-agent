@@ -257,3 +257,26 @@ describe("olay imleci", () => {
     assert.deepEqual(seen, [undefined, undefined]);
   });
 });
+
+describe("gerçek olay biçimi (28 Kasım'da /events cevabından)", () => {
+  test("müşteri mesajı: metin ve kanal payload içinde", () => {
+    const event = toEvent({
+      event_id: "evt_62",
+      event_type: "message.received",
+      lead_id: "lead_019",
+      payload: { text: "Garanti olmadığını açıkça söylemeniz güven verdi.", sender: "synthetic_customer_ai", channel: "whatsapp", direction: "inbound", thread_id: "thread_f4", message_id: "msg_4d" },
+    });
+    assert.deepEqual(event, { kind: "message", eventId: "evt_62", leadId: "lead_019", channel: "whatsapp", text: "Garanti olmadığını açıkça söylemeniz güven verdi." });
+  });
+
+  test("uygunluk kararı: bilet payload içinde; bizi ilgilendirmeyen olaylar 'other'", () => {
+    assert.deepEqual(toEvent({ event_id: "e1", event_type: "eligibility.approved", lead_id: "l1", payload: { tier_id: "pass_student" } }), {
+      kind: "eligibility",
+      eventId: "e1",
+      leadId: "l1",
+      tierId: "pass_student",
+      approved: true,
+    });
+    assert.equal(toEvent({ event_id: "e2", event_type: "simulation.turn", lead_id: "l1", payload: { text: "x", speaker: "customer" } }).kind, "other");
+  });
+});

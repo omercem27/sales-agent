@@ -38,6 +38,8 @@ export type EventKnowledge = {
   notGuaranteed: string[];
   applicationOnly: string[];
   refund?: string;
+  /** Program: oturumlar ve hangi biletle girildiği. "Program belli mi", "hangi oturumlar var" sorularının cevabı. */
+  agenda?: { date: string; time: string; title: string; track: string; access: string[] }[];
   /** Sandbox'ın sık sorulan soruları; cevaplar buradan verilir. */
   faq?: { question: string; answer: string }[];
 };
@@ -117,6 +119,11 @@ export function describeKnownFacts(event: EventKnowledge, tiers: Tier[], campaig
     `Vaat EDİLEMEYENLER: ${event.notGuaranteed.join("; ")}.`,
     `Yalnızca BAŞVURU olanlar (sonucu organizatör belirler): ${event.applicationOnly.join(", ")}.`,
     event.refund ? `İade: ${event.refund}.` : "",
+    event.agenda?.length
+      ? `Program (oturum başlıkları; konuşmacı isimleri duyurulmadı):\n${event.agenda
+          .map((a) => `- ${a.date}, ${a.time}: ${a.title} (${a.track}); giriş: ${a.access.join(", ")}`)
+          .join("\n")}`
+      : "",
     faq ? `Sık sorulanlar:\n${faq}` : "",
     "Etkinlik hakkında bunların dışında bilgi yok.",
   ]

@@ -13,7 +13,8 @@
     "decide": "node scripts/decide.ts",
     "simulate": "node scripts/simulate.ts",
     "eval:extract": "node scripts/eval-extract.ts",
-    "chat": "node scripts/chat.ts"
+    "chat": "node scripts/chat.ts",
+    "sandbox:first-touch": "node scripts/first-touch-test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

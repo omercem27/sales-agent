@@ -22,6 +22,7 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 | `npm run decide -- '{"purchase":"deferred"}'` | Tek bir durumu elle dene: hangi kural çalışıyor |
 | `npm start` | Agent'ı **gerçek sandbox'a** karşı çalıştırır; `-- --once` tek tur |
 | `npm run sandbox:check` | Gerçek sandbox'tan yalnızca okur; veri eşlemesini doğrular |
+| `npm run sandbox:first-touch` | İlk mesajın sürümlerini farklı müşteri kişilikleriyle dener. **Geliştirme çalışmasına yazar**; agent çalışırken kullanma |
 | `npm run simulate` | 21 günlük simülasyon, taklit API ve yazılı müşterilerle; `-- 91` ile 1001 müşteri |
 | `npm run eval:extract` | Anlama adımını gerçek modelle ölçer (16 örnek). **Para harcar**, model anahtarı gerekir. `-- --runs=3` üç tur, `-- --show` modelin doldurduğu form, `-- --set=holdout` prompt ayarlanırken bakılmayan kontrol seti |
 | `npm run chat` | Agent ile sohbet: sen müşterisin, agent gerçek modelle cevap verir. **Para harcar**. `--scripted` modelsiz çalışır ama serbest yazılan mesajı anlamaz (agent cevap vermez); yalnızca akışı görmek içindir. `-- whatsapp founder --say="selam\|kaç para\|onaylıyorum"` ile hazır cevaplarla aynı konuşma yeniden oynatılır |

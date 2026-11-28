@@ -24,6 +24,7 @@ import { Store } from "../src/core/db.ts";
 import { Llm } from "../src/core/llm.ts";
 import { runDay } from "../src/core/loop.ts";
 import { firstTouchStats } from "../src/brain/first-touch.ts";
+import { findMoney, findPercents } from "../src/guard/numbers.ts";
 import type { Deps } from "../src/core/pipeline.ts";
 import { RealApi } from "../src/core/real-api.ts";
 import { SandboxClient } from "../src/core/sandbox-client.ts";
@@ -87,6 +88,9 @@ if (store.all<{ n: number }>("SELECT COUNT(*) AS n FROM decisions")[0].n === 0 &
 const [event, tiers, campaigns] = await Promise.all([api.knowledge(), api.tiers(), api.campaigns()]);
 const llm = new Llm({ onUsage: (usage) => store.logLlmCall(Number(store.getMeta("day") ?? 0), usage) });
 const brain = new LlmBrain(llm, { event, tiers, campaigns });
+// Bilgi bankasındaki rakamlar (iade yüzdesi gibi) müşteriye söylenebilir.
+const kbText = (event.faq ?? []).map((f) => f.answer).join("\n");
+const knownNumbers = { amounts: findMoney(kbText).map((m) => ({ value: m.value, currency: m.currency })), percents: findPercents(kbText) };
 const deps: Deps = {
   api,
   store,
@@ -94,6 +98,7 @@ const deps: Deps = {
   policy: loadPolicy(),
   totalDays: 21,
   catalog: { tiers, campaigns, now: new Date() },
+  knownNumbers,
   // Aynı anda işlenen müşteri sayısı. Sunucu "TEAM_BUSY" ya da model kota hatası veriyorsa düşürün.
   concurrency: Number(process.env.CONCURRENCY ?? 8),
 };

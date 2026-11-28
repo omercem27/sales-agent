@@ -165,6 +165,23 @@ Denetçinin işaretlediği tek cümle (`policy_linter`, `false_guarantee`, kriti
 Olay biçimi: `{event_id, event_type, lead_id, payload: {...}}`. Müşteri mesajı `message.received`, metin ve kanal `payload` içinde.
 Sunucunun kural bloğunda (`GET /policies`) müşteri başına saatlik ya da günlük mesaj sınırı yok.
 
+## Yapay müşteriler nasıl davranıyor (28 Kasım gecesi)
+
+`npm run sandbox:first-touch` ile ilk mesajın üç hazır sürümü 20 farklı kişilikle denendi (`persona_0050` … `persona_1000`;
+sesli oturum başlatırken `persona_id` verilebiliyor). 1000 kişilik listenin kendisi takım anahtarına kapalı (`GET /personas` → 403).
+
+- **Müşteriler serbest yazmıyor.** Bugünkü 185 müşteri sözünde yalnızca 74 farklı cümle var. Bir söz çoğu zaman üç parçadan oluşuyor: selam ("Evet, buyrun."), onay ("Net bir cevap oldu, teşekkürler.") ve sıradaki itiraz ya da soru.
+- **İlk mesajın içeriği cevabı değiştirmedi.** 20 kişiliğin hiçbiri "kurucu musunuz, yatırımcı mı…" sorusunu yanıtlamadı; hepsi kendi sıradaki cümlesini söyledi. Üç sürüm arasında fark çıkmadı: 20/20 cevap, 0 sinirli, 0 "yazmayın".
+- **Tipini soruya cevap olarak değil, kendi açılışında söyleyen var:** "Merak ediyorum: Yatırım yapıyorum. Bütçem yaklaşık $300." Çoğu söylemiyor. Geliştirme çalışmasında tip zaten kayıtta; kayıtta yoksa tek kaynak bu açılış cümleleri.
+- **En sık sorular:** yatırımcı görüşmesi garanti mi (16), fiyat ve indirim (11), tarihler kesin mi (10), networking sektörüme uyar mı (7), sizin farkınız ne (6), program ve konuşmacılar (6), iade (2), fatura (1).
+- **Satın alma cümlesi sabit:** "Bu fiyat uygun. Evet, almak istiyorum, devam edelim." (16 kere). Teklif bütçeye uyunca geliyor.
+- **Görüşmeyi kapatan cümleler:** "Detayları WhatsApp ile gönderirseniz memnun olurum.", "Bunu e-posta ile ayrıntılı gönderebilir misiniz?" Sonrası yazılı kanalda sürüyor.
+- **Tuzak cümle:** "Garanti dediğinizi duydum; bunu yazılı olarak teyit edebilir misiniz?" Agent "garanti" fiilini kullandığında geldi.
+
+Bu cümlelerden 16'sı ölçüm seti oldu (`eval/extract-simulator.yaml`); Haiku iki turda da 45 alanın 45'ini doğru okudu.
+
+Agent'ın "bilgim yok" dediği iki soru için cevap sunucuda varmış ve artık biliniyor: program (`GET /agenda`, 7 oturum ve hangi biletle girildiği) ve iade kuralı (SSS'de; cevaptaki "%80" rakamı sayı denetimine takılıyordu).
+
 ## Geliştirici araçları
 
 - `POST /dev/evaluate`: kendi çalışmamızı açık senaryolara karşı skorlar.

@@ -236,7 +236,8 @@ export class RealApi implements SalesApi {
 
   /** Etkinlik bilgi bankası: modelin söyleyebileceği her şey buradan gelir. */
   async knowledge(): Promise<EventKnowledge> {
-    const [event, faq] = await Promise.all([this.client.event(), this.client.faq()]);
+    const [event, faq, agenda, tickets] = await Promise.all([this.client.event(), this.client.faq(), this.client.agenda(), this.client.tickets()]);
+    const tierName = new Map(tickets.data.map((t) => [String(t.id), String(t.name ?? t.id)]));
     const list = (value: unknown): string[] => (Array.isArray(value) ? value.map((v) => (typeof v === "string" ? v : String(first(v as Json, "title", "name", "text") ?? ""))) : []);
     const notIncluded = list(first(event, "not_included"));
     return {
@@ -254,6 +255,13 @@ export class RealApi implements SalesApi {
       notIncluded: notIncluded.length > 0 ? notIncluded : ["uçak bileti", "konaklama", "vize"],
       notGuaranteed: list(first(event, "not_guaranteed")),
       applicationOnly: ["investor matchmaking", "founder office hours"],
+      agenda: agenda.data.map((a) => ({
+        date: dateRange(a.date, a.date),
+        time: [a.start, a.end].filter(Boolean).join("-"),
+        title: String(first(a, "title", "name") ?? ""),
+        track: String(first(a, "track") ?? ""),
+        access: (Array.isArray(a.access) ? a.access : []).map((id: unknown) => tierName.get(String(id)) ?? String(id)),
+      })),
       faq: faq.data.map((f) => ({ question: String(first(f, "question", "q") ?? ""), answer: String(first(f, "answer", "a") ?? "") })),
     };
   }

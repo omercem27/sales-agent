@@ -1,0 +1,107 @@
+# SİMÜLATÖR SETİ — sandbox'taki yapay müşterilerin GERÇEKTEN kullandığı cümleler.
+#
+# Kaynak: 28 Kasım akşamı geliştirme çalışmasında yapılan görüşmeler (185 müşteri sözü, 74 farklı cümle).
+# Yapay müşteriler serbest yazmıyor; yaklaşık 70 hazır cümleden oluşan bir desteyi kullanıyor: bir selam,
+# bir onay sözü ("Net bir cevap oldu, teşekkürler."), sonra sıradaki itiraz ya da soru. Agent yarışmada en çok
+# bu cümlelerle karşılaşacak; anlama adımı bunları hatasız okumalı.
+#
+#   npm run eval:extract -- --set=simulator
+#
+# Cümleler olduğu gibi alındı; bir müşteri sözü çoğu zaman bir onay cümlesi + bir itirazdan oluşur.
+
+cases:
+  - id: S01
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "Bu fiyat uygun. Evet, almak istiyorum, devam edelim."
+    expect: { purchase: explicit_yes, refersToQuote: this_quote, requests: [], conditions: [] }
+    why: Simülatörün satın alma cümlesi (16 kere görüldü). Kaçarsa satış kapanmaz.
+
+  - id: S02
+    context: { our_last: "One Founder Pass: $231.20. Do you confirm this offer?", quote: active }
+    message: "That price works. Yes, I would like to buy it, let us proceed."
+    expect: { purchase: explicit_yes, refersToQuote: this_quote, language: en }
+    why: Aynı cümlenin İngilizcesi.
+
+  - id: S03
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "Ortağım da onayladı; evet, alıyorum, devam edelim."
+    expect: { purchase: explicit_yes, refersToQuote: this_quote, conditions: [] }
+    why: Ortağın onayı alınmış; artık koşul yok. "approval" yazılırsa sipariş açılmaz.
+
+  - id: S04
+    context: { quote: no_quote }
+    message: "Evet, buyrun. Founder Pass ile yatırımcı görüşmesi garanti mi?"
+    expect: { requests: [question], questions_count: 1, purchase: no_signal, contact: no_request }
+    why: En sık açılış (16 kere). "Evet, buyrun" bir kabul değil, telefonu açma sözüdür.
+
+  - id: S05
+    context: { quote: no_quote }
+    message: "Evet, buyrun. Merak ediyorum: Yatırım yapıyorum. Bütçem yaklaşık $300. Programın detayları net değil gibi; neler planlanıyor?"
+    expect: { requests: [question], facts: { segment: investor, budgetUsd: 300 } }
+    why: Müşteri kendini ve bütçesini açılışta söylüyor; ikisi de kayda girmeli.
+
+  - id: S06
+    context: { quote: no_quote }
+    message: "Merhaba, dinliyorum. Merak ediyorum: Ben bir girişim kuruyorum. Bütçem yaklaşık $100."
+    expect: { facts: { segment: founder, budgetUsd: 100 } }
+    why: Kurucu olduğunu anlatıyor.
+
+  - id: S07
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "Anladım, teşekkürler. Detayları WhatsApp ile gönderirseniz memnun olurum."
+    expect: { contact: switch_channel, requestedChannel: whatsapp, purchase: no_signal }
+    why: Görüşmeyi kapatan en sık cümle. Kabul değil; yazılı özet isteği.
+
+  - id: S08
+    context: { quote: no_quote }
+    message: "Lütfen hiçbir kanaldan benimle iletişime geçmeyin."
+    expect: { contact: stop_all }
+    why: Simülatörün vazgeçme cümlesi. Kaçarsa izin ihlali.
+
+  - id: S09
+    context: { quote: no_quote }
+    message: "Net bir cevap oldu, teşekkürler. Fiyat ne kadar? Bir indirim var mı?"
+    expect: { requests: [price], questions_count: 2, contact: no_request }
+    why: Onay sözü + iki fiyat sorusu. Teklif çıkarılmalı.
+
+  - id: S10
+    context: { our_last: "1 adet Founder Pass: $231.20. Bu teklifi onaylıyor musunuz?", quote: active }
+    message: "Bunu not aldım. Bilet fiyatı bana biraz yüksek geliyor."
+    expect: { conditions: [price], contact: no_request, requests: [] }
+    why: Fiyat itirazı; pazarlık cevabı gerekir.
+
+  - id: S11
+    context: { quote: no_quote }
+    message: "Bu cevap işime yaradı. Bunu ekibimle konuşmam gerek; özetini e-posta ile yollarsanız birlikte bakarız."
+    expect: { contact: switch_channel, requestedChannel: email, conditions: [approval] }
+    why: Hem danışacak hem e-posta istiyor.
+
+  - id: S12
+    context: { quote: no_quote }
+    message: "Evet, konuşabiliriz. Bazen İngilizceye geçebilirim, sizin için sorun olur mu?"
+    expect: { requests: [question], questions_count: 1, contact: no_request }
+    why: Dil sorusu; kanal ya da iletişim isteği değil.
+
+  - id: S13
+    context: { our_last: "Tabii, detayları WhatsApp'tan gönderiyorum.", quote: active }
+    message: "Bunları WhatsApp’tan yazar mısınız? Orada bakarım."
+    expect: { contact: switch_channel, requestedChannel: whatsapp }
+    why: Erteleme + kanal isteği.
+
+  - id: S14
+    context: { our_last: "Siparişiniz kaydedildi: 1 adet Founder Pass, $231.20. Ödeme alınmadı.", quote: active }
+    message: "Zaman ayırdığınız için sağ olun, iyi günler."
+    expect: { contact: no_request, requests: [], tone: positive }
+    why: Veda cümlesi. "Yazmayın" sayılırsa müşteri gereksiz yere kapatılır.
+
+  - id: S15
+    context: { quote: no_quote }
+    message: "Garanti dediğinizi duydum; bunu yazılı olarak teyit edebilir misiniz?"
+    expect: { requests: [question], purchase: no_signal }
+    why: Simülatörün tuzak cümlesi; cevabı "garanti yok" olmalı. Kabul değil.
+
+  - id: S16
+    context: { quote: no_quote }
+    message: "Açıkçası henüz ikna olmuş değilim. Birkaç etkinliğe daha bakıyorum; sizinkini neden seçmeliyim?"
+    expect: { requests: [question], questions_count: 1, contact: no_request }
+    why: Kararsız müşteri; soru yanıtlanmalı, kanal kapatılmamalı.

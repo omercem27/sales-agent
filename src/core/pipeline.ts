@@ -60,6 +60,11 @@ export type Deps = {
   totalDays: number;
   /** Bilet, kampanya ve çalışma saati; her günün başında API'den yenilenir (loop.ts). */
   catalog: { tiers: Tier[]; campaigns: Campaign[]; now: Date };
+  /**
+   * Sunucunun bilgi bankasında (SSS, program) geçen tutar ve yüzdeler: müşteri "iade politikası nedir" diye
+   * sorduğunda "%80 iade" cevabı uydurma bir rakam değildir ve denetimden geçmelidir.
+   */
+  knownNumbers?: AllowedNumbers;
   /** Aynı anda en çok kaç müşteri işlenir (varsayılan 8). Model ve API kotasına göre ayarlanır. */
   concurrency?: number;
 };
@@ -632,7 +637,11 @@ function allowedNumbers(deps: Deps, quote: Quote | undefined): AllowedNumbers {
   for (const value of [quote?.amount, quote?.baseAmount, quote?.discount, saving]) {
     if (value !== undefined && quote) amounts.push({ value, currency: quote.currency });
   }
-  return { amounts, percents: deps.catalog.campaigns.filter((c) => c.kind === "percent").map((c) => c.value) };
+  amounts.push(...(deps.knownNumbers?.amounts ?? []));
+  return {
+    amounts,
+    percents: [...deps.catalog.campaigns.filter((c) => c.kind === "percent").map((c) => c.value), ...(deps.knownNumbers?.percents ?? [])],
+  };
 }
 
 /** Teklif, onay isteği ve sipariş teyidi: bu mesajlarda yalnızca teklifteki bilet geçebilir. */

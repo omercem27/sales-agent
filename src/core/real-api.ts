@@ -350,6 +350,13 @@ export class RealApi implements SalesApi {
     return { ok: true, orderId: result.value.order_id, state: result.value.state === "pending_approval" ? "pending_approval" : "confirmed" };
   }
 
+  async eligibilityDecision(input: { leadId: string; tierId: string }): Promise<"approved" | "rejected" | undefined> {
+    const list = await this.client.eligibilityRequests(input.leadId);
+    const mine = (list.data ?? []).filter((r) => String(r.lead_id) === input.leadId && String(r.tier_id) === input.tierId);
+    const state = String(first(mine.at(0) ?? {}, "state", "status", "decision") ?? "").toLowerCase();
+    return state.startsWith("approv") ? "approved" : state.startsWith("reject") || state.startsWith("denied") ? "rejected" : undefined;
+  }
+
   async requestEligibility(input: { leadId: string; tierId: string; idempotencyKey: string }): Promise<{ ok: true } | Failure> {
     const result = await refusable(() =>
       this.client.requestEligibility({ lead_id: input.leadId, tier_id: input.tierId }, idempotencyKey(input.idempotencyKey)),

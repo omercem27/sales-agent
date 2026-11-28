@@ -69,7 +69,13 @@ export type Deps = {
   concurrency?: number;
 };
 
+/** "Çok vaktim yok, kısa tutabilir miyiz?": yapay müşteri uzun cevaba "sorum cevaplanmadı" deyip vazgeçiyor. */
+const SHORT_ON_TIME = /vaktim\s+(?:çok\s+)?(?:az|yok|kısıtlı)|kısa\s+tut|kısa\s+ve\s+öz|hızlı\s+ilerle|uzun\s+konuşamam|short\s+on\s+time|keep\s+it\s+(?:short|brief)|(?:not|n't)\s+(?:have\s+)?much\s+time|in\s+a\s+hurry/iu;
+
 const OFFERS = ["quote_and_offer", "requote"];
+/** Görüşme sürerken uygunluk kararı için en çok kaç kere, kaç milisaniye arayla bakılır (toplam yaklaşık 8 saniye). */
+const ELIGIBILITY_WAITS = 6;
+const ELIGIBILITY_WAIT_MS = 1500;
 /** Tip bilinmiyorken bu aksiyonların mesajı tip sorusuyla biter. */
 const ASK_ROLE_WITH = ["answer", "handle_objection", "follow_up", "first_touch"];
 /** Bir görüşmede bizim en çok kaç cümle kuracağımız (sunucu sınırı 40 tur ya da 10 dakika). */
@@ -126,6 +132,9 @@ async function understand(deps: Deps, lead: Lead, rawText: string, ourMessages: 
     own.length === 0
       ? { ...NEUTRAL_UNDERSTANDING, quality: "empty" }
       : await deps.brain.extract({ text: own, ourLast: ourMessages[0], quote: deps.store.activeQuote(lead.id), lead });
+
+  // Vakti az olduğunu söyleyen müşteri: bundan sonraki mesajlar kısa tutulur.
+  if (SHORT_ON_TIME.test(own)) understanding.brief = true;
 
   // Kelime ağı model ile birlikte çalışır: biri yakalarsa kanal kapanır.
   const stop = detectStopRequest(own);
@@ -186,6 +195,8 @@ export async function handleSystemEvent(deps: Deps, event: ApiEvent, today: numb
   if (event.kind !== "eligibility" || !store.firstTime(event.eventId)) return;
 
   let lead = store.getLead(event.leadId);
+  // Karar görüşme sırasında zaten öğrenildiyse (ve teklif verildiyse) aynı karar için ikinci bir mesaj gitmez.
+  if (lead.eligibility?.[event.tierId] === (event.approved ? "approved" : "rejected")) return;
   const tier = deps.catalog.tiers.find((t) => t.id === event.tierId);
   const tierName = tier?.name ?? event.tierId;
   lead = { ...lead, eligibility: { ...lead.eligibility, [event.tierId]: event.approved ? "approved" : "rejected" } };
@@ -348,7 +359,7 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
 
   // --- Ticaret: teklif (fiyatı sunucu verir) ----------------------------------
   if (OFFERS.includes(action) && willSend) {
-    const result = await makeOffer(deps, lead, t.today, t.event === "day_tick");
+    const result = await makeOffer(deps, lead, t.today, t.event === "day_tick", t.inCall === true);
     lead = result.lead;
     notes.push(...result.notes);
     if (result.ok) {
@@ -400,6 +411,7 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
       askRole,
       avoidRole: unknownType && !asksRole,
       callOpening: t.callOpening,
+      brief: lead.wantsBrief === true,
     };
     const generic = genericFirstTouch(deps, input);
     if (generic) {
@@ -549,6 +561,8 @@ async function makeOffer(
   today: number,
   /** Müşteri yazmadı, teklifi biz başlatıyoruz. */
   proactive: boolean,
+  /** Görüşme sürüyor: organizatörün uygunluk kararı birkaç saniyede geldiği için hatta beklenir. */
+  inCall = false,
 ): Promise<{ ok: true; lead: Lead; quote: Quote; notes: string[] } | CommerceFailure> {
   const { api, store, catalog } = deps;
   const quantity = quantityOf(lead);
@@ -618,6 +632,35 @@ async function makeOffer(
   const codes: (string | undefined)[] = [...rankedCampaigns(tier, country, catalog.now, catalog.campaigns).map((c) => c.code), undefined];
   let result = await ask(codes[0]);
   for (let i = 1; i < codes.length && !result.ok && result.code === "CAMPAIGN_NOT_ELIGIBLE"; i++) result = await ask(codes[i]);
+
+  // Öğrenci ve yatırımcı bileti organizatör onayı ister. Görüşme sürerken başvurup kararı hatta bekleriz:
+  // karar birkaç saniyede geliyor, ve beklemezsek müşteri "net teklif gönderir misiniz" diye sorup durur,
+  // biz de her seferinde "değerlendiriliyor" deriz (28 Kasım taramasında böyle üç konuşma satışsız bitti).
+  if (!result.ok && result.code === "ELIGIBILITY_NOT_MET" && inCall && !lead.eligibility?.[tier.id]) {
+    await api.requestEligibility({ leadId: lead.id, tierId: tier.id, idempotencyKey: `${lead.id}:eligibility:${tier.id}` });
+    let decision: "approved" | "rejected" | undefined;
+    for (let attempt = 0; attempt < ELIGIBILITY_WAITS && decision === undefined; attempt++) {
+      decision = await api.eligibilityDecision({ leadId: lead.id, tierId: tier.id });
+      if (decision === undefined) await new Promise((resolve) => setTimeout(resolve, ELIGIBILITY_WAIT_MS));
+    }
+    if (decision === "approved") {
+      lead = { ...lead, eligibility: { ...lead.eligibility, [tier.id]: "approved" } };
+      result = await ask(codes[0]);
+      for (let i = 1; i < codes.length && !result.ok && result.code === "CAMPAIGN_NOT_ELIGIBLE"; i++) result = await ask(codes[i]);
+    } else if (decision === "rejected") {
+      lead = { ...lead, eligibility: { ...lead.eligibility, [tier.id]: "rejected" } };
+      return { ok: false, lead, fallback: "answer", situation: [`${tier.name} için organizatör onay vermedi; bu bilet için teklif veremiyorum.`], notes: ["uygunluk reddedildi (hatta beklendi)"] };
+    } else {
+      // Karar gecikti: başvuru yapıldı, sonuç olay olarak gelecek.
+      return {
+        ok: false,
+        lead: { ...lead, eligibility: { ...lead.eligibility, [tier.id]: "requested" } },
+        fallback: "acknowledge",
+        situation: [`${tier.name} organizatör onayı gerektiriyor; sizin için başvurdum, sonuç gelince size yazacağım.`],
+        notes: ["uygunluk kararı hatta gelmedi"],
+      };
+    }
+  }
   if (!result.ok) {
     const asked: Quote = { id: "", leadId: lead.id, ticketType: tier.id, tierName: tier.name, amount: 0, currency: "USD", status: "expired" };
     return onRefusal(deps, lead, asked, result, "teklif");
@@ -936,6 +979,13 @@ async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): P
           detail: "\"Profil\", \"segment\", \"tip\" gibi kelimeler müşteriye bir şey anlatmaz. Günlük dille sor: \"Kurucu musunuz, yatırımcı mı, bir şirkette mi çalışıyorsunuz, yoksa öğrenci misiniz?\"",
         };
       }
+      if (input.brief && draft.length > 300) {
+        return {
+          ok: false,
+          rule: "keep_it_brief",
+          detail: "Müşteri vaktinin az olduğunu söyledi. En çok iki kısa cümle yaz: sorduğunun cevabı ve en önemli tek bilgi. Tanıtım, uyarı listesi ve ek soru yok.",
+        };
+      }
       if (input.action === "negotiate" && draft.length > 320) {
         return {
           ok: false,
@@ -1030,7 +1080,11 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
   if (start.customerText) {
     const own = stripQuoted(start.customerText, []);
     const glance = await understand(deps, lead, own, store.ourRecentMessages(lead.id));
+    // Yalnızca bir selam ("Evet, buyrun.") değilse müşteri bir şey söylemiştir: kendini anlatmış, vaktinin az
+    // olduğunu söylemiş ya da bir şey sormuştur. Hazır açılışı okumak o sözü duymamak olur.
+    const moreThanGreeting = own.split(/(?<=[.!?])\s+/u).filter((part) => part.trim().length > 0).length > 1;
     const hasSomethingToAnswer =
+      moreThanGreeting ||
       glance.questions.length > 0 ||
       glance.requests.length > 0 ||
       glance.contact !== "no_request" ||

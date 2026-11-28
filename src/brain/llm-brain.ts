@@ -140,7 +140,7 @@ const block = (tag: string, body: string) => `<${tag}>\n${body}\n</${tag}>`;
 const LANGUAGE_NOTE = {
   tr: "Türkçe",
   mixed:
-    "Türkçe ve İngilizce karışık: müşteri iki dili birlikte kullanıyor, sen de öyle yap. Ana dil Türkçe olsun, ama en az bir cümleyi İngilizce yaz (İngilizce sorduğu ya da söylediği kısma İngilizce karşılık ver). Onun kullandığı İngilizce terimleri çevirme. Konu ve bildiklerimiz dil değişse de aynı kalır.",
+    "Türkçe. Müşteri Türkçe cümlenin içine İngilizce kelimeler katıyor; onun kullandığı terimleri çevirme, ama cümlelerini Türkçe kur. Bir cümleyi Türkçe, ötekini İngilizce yazma.",
   en: "English. Write the ENTIRE message in English, including the subject line. The notes you were given are in Turkish: translate them, do not copy them.",
 } as const;
 
@@ -218,6 +218,12 @@ export class LlmBrain implements Brain {
           ? block(
               "gorusme_acilisi",
               "Bu, telefon görüşmesindeki İLK sözün: müşteri telefonu açtı ve bir şey söyledi ya da sordu. Önce tek kısa cümleyle kendini tanıt (adı varsa adıyla hitap et: \"Merhaba Burcu Hanım, Girişimciler Global Connect ekibinden arıyorum\"), sonra söylediğine karşılık ver ve sorusunu yanıtla. \"Yazıyorum\" deme; arıyorsun.",
+            )
+          : "",
+        input.brief
+          ? block(
+              "kisa_tut",
+              "Müşteri vaktinin az olduğunu söyledi. Mesaj EN ÇOK İKİ KISA CÜMLE: sorduğunun cevabı ve en önemli tek bilgi. Etkinliği baştan anlatma, uyarıları sıralama, gerekmiyorsa soru sorma.",
             )
           : "",
         block("konusma", history || "(henüz konuşma yok)"),

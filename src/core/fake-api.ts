@@ -301,6 +301,11 @@ export class FakeApi implements SalesApi {
     });
   }
 
+  async eligibilityDecision(input: { leadId: string; tierId: string }): Promise<"approved" | "rejected" | undefined> {
+    if (!this.eligibilityRequests.some((r) => r.leadId === input.leadId && r.tierId === input.tierId)) return undefined;
+    return this.eligible.has(`${input.leadId}:${input.tierId}`) ? "approved" : "rejected";
+  }
+
   async requestEligibility(input: { leadId: string; tierId: string; idempotencyKey: string }): Promise<{ ok: true } | Failure> {
     return this.once(input.idempotencyKey, () => {
       const tier = this.tierList.find((t) => t.id === input.tierId);

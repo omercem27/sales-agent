@@ -32,6 +32,8 @@ export type ComposeInput = {
   avoidRole?: boolean;
   /** Telefon görüşmesindeki ilk sözümüz. */
   callOpening?: boolean;
+  /** Müşterinin vakti az: en çok iki kısa cümle. */
+  brief?: boolean;
   /** Son konuşma, eskiden yeniye. */
   history: { from: "us" | "customer"; text: string }[];
   /** Önceki taslak denetimden geçemediyse nedeni; model buna göre yeniden yazar. */

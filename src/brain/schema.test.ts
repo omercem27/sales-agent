@@ -193,7 +193,9 @@ describe("modelden geleni temizleme", () => {
     assert.equal(detectLanguage("That price works. Yes, I would like to buy it, let us proceed."), "en");
     assert.equal(detectLanguage("Evet, buyrun. Founder Pass ile yatırımcı görüşmesi garanti mi?"), "tr");
     assert.equal(detectLanguage("Bu fiyat uygun. Evet, almak istiyorum, devam edelim."), "tr");
-    assert.equal(detectLanguage("Bunu not aldım. I may have a schedule conflict on those dates; are the dates final?"), "mixed");
+    // Bir cümle Türkçe, sonraki İngilizce: müşteri dil değiştiriyor, son yazdığı dil geçerli.
+    assert.equal(detectLanguage("Bunu not aldım. I may have a schedule conflict on those dates; are the dates final?"), "en");
+    assert.equal(detectLanguage("That answer helps. Bana net fiyatı içeren bir teklif gönderebilir misiniz?"), "tr");
     assert.equal(detectLanguage("siz bir haftaya beni durtun i can forget"), "mixed");
     assert.equal(detectLanguage("👍"), undefined);
     // Modelin dediği değil, metnin dili geçerli.

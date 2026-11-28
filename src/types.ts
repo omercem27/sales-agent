@@ -95,6 +95,8 @@ export type Lead = {
   leversUsed?: string[];
   /** "En iyi fiyat bu, karar sizin" dendi: fiyat konusunda bir daha yazılmaz. */
   negotiationClosed?: boolean;
+  /** Müşteri vaktinin az olduğunu söyledi: mesajlar kısa tutulur. */
+  wantsBrief?: boolean;
   /** Müşteriye tipini kaç kere sorduk. Sınır: rules.yaml limits.role_asks_per_lead. */
   roleAsks?: number;
   /** Tipi en son kaçıncı mesajımızda sorduk. Arka arkaya iki mesajda sorulmaz. */
@@ -145,6 +147,8 @@ export type Understanding = {
    * Boşsa mesajın geldiği kanal kapanır. WhatsApp'tan "aramayın" diyen müşteride WhatsApp değil telefon kapanmalı.
    */
   stopChannel?: Channel;
+  /** Müşteri bu mesajda vaktinin az olduğunu söyledi ("kısa tutabilir miyiz"). */
+  brief?: boolean;
   /** Liste: müşteri tek mesajda birden fazla şey isteyebilir ("ayır, indirim var mı"). */
   requests: Request[];
   /** Müşterinin cevap bekleyen soruları; hangi karar çıkarsa çıksın mesajda yanıtlanır. */

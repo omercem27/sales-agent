@@ -85,6 +85,8 @@ export interface SalesApi {
   confirmOrder(input: { quoteId: string; holdId: string; idempotencyKey: string }): Promise<OrderResult>;
   /** Student ve Investor Pass için organizatör onayı ister; karar olay olarak gelir. */
   requestEligibility(input: { leadId: string; tierId: string; idempotencyKey: string }): Promise<{ ok: true } | Failure>;
+  /** Organizatör bu başvuru için karar verdi mi? Karar birkaç saniyede gelir; görüşme sürerken beklemeye değer. */
+  eligibilityDecision(input: { leadId: string; tierId: string }): Promise<"approved" | "rejected" | undefined>;
 
   /** CRM kaydı. `stage` yalnızca ileri gider; "booked" sunucu tarafından konur. */
   updateLead(input: {

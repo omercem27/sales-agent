@@ -195,6 +195,7 @@ export function absorb(lead: Lead, u: Understanding): Lead {
     clarifyAsked: u.quality === "clear" ? false : lead.clarifyAsked,
     engaged,
     guarded: lead.guarded || u.declinedInfo === true,
+    ...(u.brief || lead.wantsBrief ? { wantsBrief: true } : {}),
     // Tek kelimelik ya da anlaşılmayan mesajın dili güvenilmez; yalnızca anlaşılır mesaj dili değiştirir.
     ...(u.quality === "clear" ? { language: u.language } : {}),
     // Müşteri sakin bir mesajla geri döndüyse yorgunluk kalkar. Sinirli mesajda R108 yeniden işaretler.

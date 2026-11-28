@@ -78,7 +78,8 @@ export function segmentBasisOf(segment: keyof typeof TYPE_WORDS, evidence: strin
 }
 
 const TR_MARK = /[çğıöşü]|\b(ve|bir|bu|için|mi|mı|mu|mü|değil|evet|hayır|teşekkürler|merhaba|lütfen|fiyat|bana|benim|ile|ama|çok|var|yok|nasıl|ne|kadar|buyrun|tamam|peki|bilet|olur|gibi|daha)\b/iu;
-const EN_MARK = /\b(the|is|are|i|you|that|this|please|thanks|thank|price|how|much|what|would|can|could|do|does|not|and|to|for|it|be|have|yes|no|okay|ok|me|my|of|on|in|if|will|with|about|there|any)\b/iu;
+// Türkçede de geçen kısa kelimeler ("not", "on", "can", "me", "in", "no") listede yok: "Bunu not aldım" İngilizce değildir.
+const EN_MARK = /\b(the|is|are|i|you|that|this|please|thanks|thank|price|how|much|what|would|could|does|and|for|have|yes|okay|my|if|will|with|about|there|any|it's|i'm|don't)\b/iu;
 
 /**
  * Mesajın dili, metnin kendisinden. Bu mesaj tümüyle İngilizceyse "en"dir, önceki mesajlar Türkçe olsa bile:
@@ -89,21 +90,30 @@ export function detectLanguage(text: string): "tr" | "en" | "mixed" | undefined 
   const sentences = text.split(/(?<=[.!?…])\s+|\n+/u).map((s) => s.trim()).filter((s) => s.length > 2);
   let tr = 0;
   let en = 0;
+  let within = false;
+  let last: "tr" | "en" | undefined;
   for (const s of sentences) {
     const t = TR_MARK.test(s);
-    const e = EN_MARK.test(s.replace(/[çğıöşüÇĞİÖŞÜ]\S*/gu, " "));
-    if (t && !e) tr++;
-    else if (e && !t) en++;
-    else if (t && e) {
-      // Aynı cümlede iki dilin işareti: Türkçe harf varsa Türkçe cümle içinde İngilizce kelimedir.
+    const e = EN_MARK.test(s.replace(/\S*[çğıöşüÇĞİÖŞÜ]\S*/gu, " "));
+    if (t && !e) {
       tr++;
-      en += 0.5;
+      last = "tr";
+    } else if (e && !t) {
+      en++;
+      last = "en";
+    } else if (t && e) {
+      // Aynı cümlede iki dilin işareti: Türkçe cümlenin içinde İngilizce kelimeler.
+      within = true;
+      last = "tr";
     }
   }
-  if (tr === 0 && en === 0) return undefined;
+  if (tr === 0 && en === 0 && !within) return undefined;
+  if (within) return "mixed";
   if (en === 0) return "tr";
   if (tr === 0) return "en";
-  return "mixed";
+  // Bir cümle Türkçe, bir cümle İngilizce ("Bunu not aldım. Are the dates final?"): müşteri dil değiştiriyor;
+  // en son yazdığı dil geçerlidir ve cevap o dilde verilir.
+  return last;
 }
 
 /**

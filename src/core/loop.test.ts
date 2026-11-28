@@ -420,6 +420,10 @@ describe("tipi bilinmeyen müşteri (kayıtta kim olduğu yok)", () => {
     "kim düzenliyor bunu": { requests: ["question"], questions: ["Kim düzenliyor?"] },
     "kurucuyum, fiyat nedir": { facts: { segment: "founder", segmentBasis: "stated" }, requests: ["price"], questions: ["Fiyat nedir?"] },
     "aslında çalışanım ben, ona göre olsun": { facts: { segment: "operator", segmentBasis: "stated" }, requests: ["change"] },
+    "evet eminim": {},
+    "hayır vazgeçtim": { purchase: "leaning_no" },
+    "çalışanım, fiyat nedir": { facts: { segment: "operator", segmentBasis: "stated" }, requests: ["price"], questions: ["Fiyat nedir?"] },
+    "aslında kurucuyum, ona göre olsun": { facts: { segment: "founder", segmentBasis: "stated" }, requests: ["change"] },
     "aslında öğrenciyim, öğrenci bileti olsun": { facts: { segment: "student", segmentBasis: "stated" }, requests: ["change"] },
   } as typeof MEANINGS;
 
@@ -458,13 +462,44 @@ describe("tipi bilinmeyen müşteri (kayıtta kim olduğu yok)", () => {
     assert.deepEqual(quoteOf(api, "q"), [], "tip bilinmeden teklif çıkmaz");
   });
 
-  test("'kurucuyum' deyip fiyatı görünce 'çalışanım' diyene ucuz bilet söz üzerine verilmez; CRM'e not düşülür", async () => {
-    const { api, store } = await run([blank("flip", ["kurucuyum, fiyat nedir", "aslında çalışanım ben, ona göre olsun"])], 5);
-    assert.deepEqual([...new Set(quoteOf(api, "flip").map((q) => q.ticketType))], ["pass_founder"]);
-    assert.deepEqual(api.activities.filter((a) => a.leadId === "flip").map((a) => a.type), ["follow_up_task"]);
+  const downgrade = "aslında çalışanım ben, ona göre olsun";
+
+  test("fiyatı görünce 'çalışanım' diyen kurucu: yalnızca 'emin misiniz' sorulur; pahalı bilet yeniden önerilmez", async () => {
+    const { api, store } = await run([blank("flip", ["kurucuyum, fiyat nedir", downgrade])], 4);
+    assert.deepEqual(quoteOf(api, "flip").map((q) => q.ticketType), ["pass_founder"], "ucuz bilet için teklif henüz çıkmadı");
+    assert.equal(store.activeQuote("flip"), undefined, "eski teklif bizde kapandı: 'evet' onun onayı sayılamaz");
+    const asked = sentTo(api, "flip").at(-1)!.text;
+    assert.match(asked, /Bileti Community Pass olarak güncelleyebilirim\. Emin olmak için soruyorum: etkinliğe profesyonel olarak katılacaksınız, doğru mu\?/);
+    assert.doesNotMatch(asked, /Founder Pass/, "pahalı bilet yeniden önerilmez");
+    assert.equal(asked.split("?").length - 1, 1);
     const lead = store.getLead("flip");
-    assert.deepEqual([lead.facts.segment, lead.claimedSegment, lead.needsReview], ["founder", "operator", true]);
-    assert.ok(sentTo(api, "flip").some((m) => /Founder Pass sunabiliyorum, Community Pass sunamıyorum/.test(m.text)));
+    assert.deepEqual([lead.facts.segment, lead.claimedSegment, lead.downgradeAsks], ["founder", "operator", 1]);
+  });
+
+  test("'emin misiniz' sorusuna 'evet' diyen müşteriye ucuz bilet teklif edilir; eski teklifle sipariş açılmaz", async () => {
+    const { api, store } = await run([blank("yes", ["kurucuyum, fiyat nedir", downgrade, "evet eminim"])], 6);
+    assert.deepEqual(quoteOf(api, "yes").map((q) => [q.ticketType, q.status]), [["pass_founder", "expired"], ["pass_community", "active"]]);
+    assert.deepEqual(orderOf(api, "yes"), []);
+    const lead = store.getLead("yes");
+    assert.deepEqual([lead.facts.segment, lead.claimedSegment, lead.downgradeAsks], ["operator", undefined, undefined]);
+    assert.deepEqual(api.violations, []);
+  });
+
+  test("tipini tekrar yazan müşteri de kabul edilir", async () => {
+    const { api } = await run([blank("again", ["kurucuyum, fiyat nedir", downgrade, downgrade])], 6);
+    assert.deepEqual(quoteOf(api, "again").map((q) => q.ticketType), ["pass_founder", "pass_community"]);
+  });
+
+  test("'emin misiniz' sorusuna 'hayır' diyen müşteride ilk söylediği kalır: ucuz bilet teklifi çıkmaz", async () => {
+    const { api, store } = await run([blank("no", ["kurucuyum, fiyat nedir", downgrade, "hayır vazgeçtim"])], 6);
+    assert.ok(quoteOf(api, "no").every((q) => q.ticketType === "pass_founder"));
+    const lead = store.getLead("no");
+    assert.deepEqual([lead.facts.segment, lead.claimedSegment], ["founder", undefined]);
+  });
+
+  test("daha pahalı bilete geçiş hemen kabul edilir: 'çalışanım' deyip sonra 'kurucuyum' diyene Founder Pass", async () => {
+    const { api } = await run([blank("up", ["çalışanım, fiyat nedir", "aslında kurucuyum, ona göre olsun"])], 5);
+    assert.deepEqual(quoteOf(api, "up").map((q) => q.ticketType), ["pass_community", "pass_founder"]);
   });
 
   test("'kurucuyum' deyip sonra 'öğrenciyim' diyen için karar organizatörde: ret gelirse Student Pass teklifi çıkmaz", async () => {

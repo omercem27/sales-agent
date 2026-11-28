@@ -126,9 +126,20 @@ describe("doğru kişiye doğru bilet: elimizdeki tip ile müşterinin yeni söz
     );
   });
 
-  test("onay gerektirmeyen daha ucuz bilete söz üzerine geçilmez; ayar 'customer' ise geçilir", () => {
-    const input = { record: "founder", recordBasis: "crm", said: "operator", saidBasis: "stated" } as const;
-    assert.equal(status(input), "profile_decides");
-    assert.equal(status(input, "customer"), "accepted");
+  test("daha ucuz bilete geçmek isteyene pahalı olan bir kere daha önerilir; tekrar söylerse kabul edilir", () => {
+    const down = { record: "founder", recordBasis: "stated", said: "operator", saidBasis: "stated" } as const;
+    assert.equal(status(down), "confirm_downgrade");
+    assert.equal(status({ ...down, priorDowngradeAsks: 1 }), "accepted", "ısrar etti: zorlanmaz");
+    assert.equal(status(down, "customer"), "accepted");
+    assert.equal(reconcileSegment(down, tiers, "crm_unless_approved", 0).accepted, true, "ayar 0: hiç sorulmaz");
+  });
+
+  test("aynı ya da daha pahalı bilete geçiş hemen kabul edilir", () => {
+    assert.equal(status({ record: "operator", recordBasis: "stated", said: "founder", saidBasis: "stated" }), "accepted");
+  });
+
+  test("CRM kaydı varsa onay gerektirmeyen bilete söz üzerine geçilmez", () => {
+    assert.equal(status({ record: "founder", recordBasis: "crm", said: "operator", saidBasis: "stated" }), "profile_decides");
+    assert.equal(status({ record: "founder", recordBasis: "crm", said: "operator", saidBasis: "stated", priorDowngradeAsks: 3 }), "profile_decides");
   });
 });

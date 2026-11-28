@@ -184,7 +184,7 @@ kişiye yanlış bilet satmak puan kaybettiriyor. Bu yüzden akış "tipi öğre
 | 3. Söyledi mi, çıkarıldı mı | Cümlede tipin adı geçiyorsa "söyledi", geçmiyorsa "çıkarım". Bunu model değil kod belirler | `segmentBasisOf` |
 | 4. Tip hâlâ belli değilse | Müşterinin sorusu yanıtlanır ve tip AYNI mesajda sorulur; ayrı mesaj harcanmaz. En çok `limits.role_asks_per_lead` kere | `src/core/pipeline.ts` (`askRole`) |
 | 5. Teklif | Bileti kod seçer. Tip çıkarımsa teklif bunu söyler ("anlattıklarınızdan kurucu olduğunuzu anladım; yanlışsa söyleyin") | `makeOffer`, `think` |
-| 6. Müşteri tipini değiştirirse | Çıkarımı düzeltiyorsa kabul edilir. Açıkça söylediği tipi sonradan değiştiriyorsa (fiyatı görünce "aslında öğrenciyim"): onay gerektiren bilette karar organizatöre bırakılır, gerektirmeyende ilk söylediği geçerli kalır ve CRM'e not düşülür | `reconcileSegment`, `settleSegmentClaim` |
+| 6. Müşteri tipini değiştirirse | Çıkarımı düzeltiyorsa kabul edilir. Açıkça söylediği tipi sonradan değiştiriyorsa: onay gerektiren bilette (Student, Investor) karar organizatöre bırakılır. Daha pahalı bilete geçiş hemen kabul edilir. Daha ucuz bilete geçmek isterse (fiyatı görünce "aslında çalışanım" diyen kurucu) pahalı bilet yeniden önerilmez; yalnızca "emin misiniz" diye bir kere sorulur. "Evet" derse ya da tekrar söylerse ucuz bilet verilir (`ticketing.downgrade_confirmations`) | `reconcileSegment`, `settleSegmentClaim` |
 | 7. Son kapılar | Mesajda müşterinin tipine uymayan bilet onun biletiymiş gibi geçemez; teklifteki bilet tipe uymuyorsa sipariş açılmaz | `src/guard/ticket.ts`, `src/guard/order.ts` |
 
 Bilinen sınırlar: ilk mesaj Türkçe gider (müşterinin dili ilk cevabından öğrenilir); bir müşteri yanında

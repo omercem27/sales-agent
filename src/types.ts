@@ -85,6 +85,8 @@ export type Lead = {
    * SEÇİLMEZ; organizatör onaylarsa `facts.segment` olur. Bkz. catalog.ts `reconcileSegment`.
    */
   claimedSegment?: Segment;
+  /** Müşteriye, istediği daha ucuz bilet için "hangisi doğru" diye kaç kere sorduk (bkz. reconcileSegment). */
+  downgradeAsks?: number;
   /** Müşteriye tipini kaç kere sorduk. Sınır: rules.yaml limits.role_asks_per_lead. */
   roleAsks?: number;
   /** Müşterinin son anlaşılır mesajında yazdığı dil. Bizim başlattığımız mesajlar (takip, teklif, onay sonucu) bu dilde yazılır. */

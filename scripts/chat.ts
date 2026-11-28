@@ -6,7 +6,9 @@
 //   npm run chat -- email        başka kanal
 //   npm run chat -- whatsapp investor        müşteri tipi: founder | investor | operator | student
 //   npm run chat -- whatsapp unknown         kayıtta tip yok: agent jenerik mesajla başlar, tipi cevaplardan öğrenir
-//   npm run chat -- whatsapp --scripted      modelsiz (şablonlarla); yalnızca akışı denemek için
+//   npm run chat -- whatsapp --scripted      MODELSİZ: yalnızca akışı denemek için. Serbest yazılan mesajı ANLAMAZ;
+//                                            yalnızca eval/personas.ts içindeki hazır cevapları tanır. Gerçek deneme
+//                                            için .env dosyasına model anahtarı ekleyip --scripted OLMADAN çalıştır.
 //   npm run chat -- whatsapp founder --say="selam|kaç para|onaylıyorum"
 //                                            müşterinin cevapları önceden verilir ("|" ile ayrılır, boş = cevap yok);
 //                                            aynı konuşmayı prompt değişikliğinden önce ve sonra karşılaştırmak için
@@ -44,7 +46,20 @@ const channel = (plain[0] ?? "whatsapp") as MessageChannel;
 const segment = plain[1] === "unknown" ? undefined : ((plain[1] ?? "founder") as Segment);
 
 if (!scripted && !process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY) {
-  console.error("Model anahtarı bulunamadı. .env dosyasına ekleyin ya da --scripted ile modelsiz deneyin.");
+  console.error(
+    [
+      "Model anahtarı bulunamadı; agent yazdığınızı anlamak için bir modele ihtiyaç duyar.",
+      "  1. Proje klasöründeki .env dosyasını açın (yoksa .env.example dosyasını .env adıyla kopyalayın).",
+      "  2. Takımın anahtarını ekleyin:",
+      "       ANTHROPIC_API_KEY=...            (anahtarı takım arkadaşınızdan özel kanaldan isteyin)",
+      "       ANTHROPIC_MODEL=claude-haiku-5-5",
+      "       LLM_PROVIDER=anthropic",
+      "  3. Yeniden çalıştırın: npm run chat",
+      "",
+      "--scripted ile modelsiz çalışır, ama o modda agent serbest yazılan mesajı ANLAMAZ (yalnızca birkaç hazır",
+      "cevabı tanır) ve çoğu mesaja cevap vermez. Gerçek deneme için kullanmayın.",
+    ].join("\n"),
+  );
   process.exit(1);
 }
 
@@ -54,8 +69,9 @@ const api = new FakeApi(
   { tiers: SEED_TIERS, campaigns: SEED_CAMPAIGNS },
 );
 const store = new Store();
-const brain: Brain = scripted
-  ? new ScriptedBrain(MEANINGS)
+const scriptedBrain = scripted ? new ScriptedBrain(MEANINGS) : undefined;
+const brain: Brain = scriptedBrain
+  ? scriptedBrain
   : new LlmBrain(new Llm({ onUsage: (u) => store.logLlmCall(api.day, u) }), { event: SEED_EVENT, tiers: SEED_TIERS, campaigns: SEED_CAMPAIGNS });
 const deps: Deps = { api, store, brain, policy: loadPolicy(), totalDays: 21, catalog: { tiers: [], campaigns: [], now: new Date(0) } };
 // Taklit sunucu, içinde "onaylıyorum" geçen cevabı müşteri onayı sayar.
@@ -77,6 +93,18 @@ const ask = (question: string) =>
 let shownDecisions = 0;
 let shownMessages = 0;
 
+if (scriptedBrain) {
+  console.log(
+    [
+      "UYARI: MODELSİZ MOD. Agent yazdığınızı anlamaz; yalnızca aşağıdaki hazır cevapları (harfi harfine) tanır.",
+      "Başka bir şey yazarsanız \"anlaşılmadı\" sayılır ve agent günlerce cevap vermez; bu bir hata değil, bu modun sınırıdır.",
+      "Gerçek deneme için: .env dosyasına model anahtarını ekleyin ve --scripted OLMADAN çalıştırın.",
+      "Tanınan cevaplar:",
+      ...scriptedBrain.known.map((text) => `  - ${text}`),
+      "",
+    ].join("\n"),
+  );
+}
 console.log(`Sohbet başladı · kanal ${channel} · müşteri tipi ${segment ?? "bilinmiyor"}${scripted ? " · MODELSİZ (şablonlar)" : ""}\n`);
 
 for (;;) {
@@ -108,6 +136,10 @@ for (;;) {
 
   const reply = (await ask("SEN (boş = cevap yok, /q = çık): ")).trim();
   if (reply === "/q") break;
+  if (reply && scriptedBrain && !scriptedBrain.knows(reply)) {
+    console.log("  ! MODELSİZ MOD: bu mesaj hazır cevaplar arasında yok, agent \"anlaşılmadı\" sayacak ve büyük olasılıkla cevap vermeyecek.");
+    console.log("    Gerçek model için .env dosyasına anahtarı ekleyip --scripted olmadan çalıştırın.");
+  }
   if (reply) {
     if (approve(reply)) (api as unknown as { personas: Map<string, { approvesWith?: string[] }> }).personas.get("sen")!.approvesWith = [reply];
     api.inject("sen", channel, reply);

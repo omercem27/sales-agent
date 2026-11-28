@@ -71,6 +71,8 @@ type Trigger = {
   preferVoice?: boolean;
   /** Müşteriye mutlaka söylenmesi gereken durum cümleleri (ör. istediği bilet türüne geçilemediği). */
   situation?: string[];
+  /** Hangi biletin doğru olduğu müşteriye soruluyor: cevap gelene kadar teklif yenilenmez. */
+  holdOffer?: boolean;
   /** Tablonun kararı yerine bu aksiyon uygulanır (ör. uygunluk onayı gelince teklif). */
   force?: { action: string; ruleId: string; ruleName: string; situation: string[] };
 };
@@ -119,10 +121,11 @@ export async function handleCustomerMessage(deps: Deps, event: InboundEvent, tod
     event: "customer_message",
     channel: event.channel,
     trigger: event.eventId,
-    understanding,
+    understanding: claim.understanding ?? understanding,
     customerText: event.text,
     ourMessages,
     situation: claim.situation,
+    holdOffer: claim.holdOffer,
   });
   enqueue(deps, thought, `${before.id}:d${today}:${event.eventId}`);
   store.saveLead(await syncCrm(deps, thought.lead, understanding, `${event.eventId}`));
@@ -257,6 +260,8 @@ async function think(deps: Deps, startLead: Lead, t: Trigger): Promise<Thought> 
   let action = limited.retryNextDay ? obligated.action : limited.action;
   const sendDay = limited.retryNextDay ? t.today + 1 : t.today;
   let willSend = limited.sendMessage || limited.retryNextDay === true;
+  // Müşteriye hangi biletin doğru olduğunu soruyoruz: aynı mesajda teklif yenilenmez, soru tek başına gider.
+  if (t.holdOffer && OFFERS.includes(action)) action = "answer";
 
   // --- Ticaret: sipariş --------------------------------------------------------
   if (action === "confirm_order") {
@@ -563,19 +568,50 @@ const SEGMENT_TR: Record<string, string> = { founder: "kurucu", investor: "yatı
  * Geçerli sayılmayan söz bilet seçimine girmez: organizatör onayı gerektiren bir bilet içinse başvurusu
  * yapılır, değilse CRM'e not düşülür.
  */
-async function settleSegmentClaim(deps: Deps, before: Lead, lead: Lead, u: Understanding): Promise<{ lead: Lead; situation: string[] }> {
+async function settleSegmentClaim(
+  deps: Deps,
+  before: Lead,
+  lead: Lead,
+  u: Understanding,
+): Promise<{ lead: Lead; situation: string[]; holdOffer?: boolean; understanding?: Understanding }> {
   const said = u.facts.segment;
-  if (!said) return { lead, situation: [] };
+  if (!said) {
+    // "Emin misiniz?" sorumuza cevap: müşteri tipini yeniden yazmadan "evet" diyebilir. İtiraz etmediyse
+    // söylediği geçerlidir (bir kere sorduk, zorlamıyoruz); "hayır" dediyse önceki tip kalır.
+    const pending = before.claimedSegment !== undefined && (before.downgradeAsks ?? 0) > 0;
+    if (!pending || u.quality === "garbled" || u.quality === "empty" || u.quality === "auto_reply") return { lead, situation: [] };
+    const { claimedSegment, downgradeAsks: _asks, ...rest } = lead;
+    if (u.purchase === "explicit_no" || u.purchase === "leaning_no") return { lead: rest, situation: [] };
+    return {
+      lead: { ...rest, facts: { ...rest.facts, segment: claimedSegment, segmentBasis: "stated" } },
+      situation: [],
+      // Bilet türü değişti: tablo bunu bir değişiklik isteği olarak görür ve yeni teklif çıkarır.
+      understanding: { ...u, requests: u.requests.includes("change") ? u.requests : [...u.requests, "change"] },
+    };
+  }
   const mode = ((deps.policy.raw.ticketing as { on_segment_conflict?: SegmentConflictMode } | undefined)?.on_segment_conflict ??
     "crm_unless_approved") as SegmentConflictMode;
   const record = before.facts.segment ?? before.segment;
   const recordBasis = before.facts.segment ? (before.facts.segmentBasis ?? "stated") : "crm";
+  const ticketing = deps.policy.raw.ticketing as { downgrade_confirmations?: number } | undefined;
   const verdict = reconcileSegment(
-    { record, recordBasis, said, saidBasis: u.facts.segmentBasis, eligibility: lead.eligibility },
+    {
+      record,
+      recordBasis,
+      said,
+      saidBasis: u.facts.segmentBasis,
+      eligibility: lead.eligibility,
+      priorDowngradeAsks: before.claimedSegment === said ? (before.downgradeAsks ?? 0) : 0,
+    },
     deps.catalog.tiers,
     mode,
+    Number(ticketing?.downgrade_confirmations ?? 1),
   );
-  if (verdict.accepted) return { lead, situation: [] };
+  // Kabul: müşterinin sözü geçerli; bekleyen bir tip isteği varsa kapanır.
+  if (verdict.accepted) {
+    const { claimedSegment: _c, downgradeAsks: _d, ...settled } = lead;
+    return { lead: before.claimedSegment ? settled : lead, situation: [] };
+  }
 
   // Kayıt geçerli kalır: yeni söylenen tip bilet seçimine girmez.
   const { segment: _said, segmentBasis: _basis, ...rest } = lead.facts;
@@ -587,6 +623,19 @@ async function settleSegmentClaim(deps: Deps, before: Lead, lead: Lead, u: Under
   const saidName = verdict.saidTier?.name ?? said;
 
   switch (verdict.status) {
+    case "confirm_downgrade": {
+      // Yalnızca emin olup olmadığını sorarız; pahalı bileti yeniden önermeyiz. Önceki teklif artık
+      // müşterinin istediği şey değil: geçersiz sayılır ki "evet" cevabı eski teklifin onayı sanılmasın.
+      const stale = deps.store.activeQuote(lead.id);
+      if (stale) deps.store.expireQuote(stale.id);
+      return {
+        lead: { ...next, activeQuoteId: undefined, downgradeAsks: (before.claimedSegment === said ? (before.downgradeAsks ?? 0) : 0) + 1 },
+        situation: [
+          `Bileti ${saidName} olarak güncelleyebilirim. Emin olmak için soruyorum: etkinliğe ${SEGMENT_TR[said]} olarak katılacaksınız, doğru mu?`,
+        ],
+        holdOffer: true,
+      };
+    }
     case "needs_approval": {
       const tierId = verdict.saidTier!.id;
       await deps.api.requestEligibility({ leadId: lead.id, tierId, idempotencyKey: `${lead.id}:eligibility:${tierId}` });
@@ -618,7 +667,7 @@ async function settleSegmentClaim(deps: Deps, before: Lead, lead: Lead, u: Under
       return {
         lead: { ...next, needsReview: true },
         situation: [
-          `Bilet türü ilk verdiğiniz bilgiye göre belirlendi; size ${recordName} sunabiliyorum, ${saidName} sunamıyorum.` +
+          `Bilet türü kayıtlı profilinize göre belirleniyor; size ${recordName} sunabiliyorum, ${saidName} sunamıyorum.` +
             (noted ? " Söylediğinizi organizatöre not olarak ilettim." : ""),
         ],
       };
@@ -714,11 +763,12 @@ async function runCall(deps: Deps, opening: Thought, today: number): Promise<{ c
       event: "customer_message",
       channel: "voice",
       trigger: `${callId}:c${turn + 1}`,
-      understanding: lastUnderstanding,
+      understanding: claim.understanding ?? lastUnderstanding,
       customerText: reply.customerText,
       ourMessages,
       inCall: true,
       situation: claim.situation,
+      holdOffer: claim.holdOffer,
     });
     lead = thought.lead;
     // Söylenecek bir şey yoksa (bekle, kanal kapandı) görüşme uzatılmaz.

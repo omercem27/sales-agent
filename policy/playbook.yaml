@@ -73,7 +73,10 @@ first_touch_variants:
     en: "Hello{name}, I'm writing from the Girişimciler Global Connect 2027 team. On 15-16 May 2027 we're hosting a two-day event in Istanbul that brings together Turkish founders, investors and professionals living abroad. To see whether it's a fit for you, may I ask: what are you working on these days?"
 
 first_touch:
-  status: YAZILACAK
+  # Aşağıdakiler, müşteri hakkında BİLGİ VARKEN modelin yazdığı kişiye özel ilk mesaj için yönergedir.
+  # Bilgi yokken yukarıdaki hazır sürümler gider. "Çıkış yolu" maddesi artık uygulanmıyor: vazgeçen
+  # müşteriye bir daha ulaşılamadığı için ilk mesajda vazgeçmeye davet eden cümle yazılmaz.
+  status: prompts/compose.md içinde uygulanıyor
   must_include:
     - Kim yazıyor ve neden bu kişiye yazıyor (müşteri verisinden somut bir bağ).
     - Etkinlik hakkında en az bir somut bilgi: tarih, yer ya da kimlerin katıldığı (API_KATALOG).

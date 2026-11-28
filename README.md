@@ -24,7 +24,7 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 | `npm run sandbox:check` | Gerçek sandbox'tan yalnızca okur; veri eşlemesini doğrular |
 | `npm run simulate` | 21 günlük simülasyon, taklit API ve yazılı müşterilerle; `-- 91` ile 1001 müşteri |
 | `npm run eval:extract` | Anlama adımını gerçek modelle ölçer (16 örnek). **Para harcar**, model anahtarı gerekir. `-- --runs=3` üç tur, `-- --show` modelin doldurduğu form, `-- --set=holdout` prompt ayarlanırken bakılmayan kontrol seti |
-| `npm run chat` | Agent ile sohbet: sen müşterisin, agent gerçek modelle cevap verir. **Para harcar**. `-- whatsapp founder --say="selam\|kaç para\|onaylıyorum"` ile hazır cevaplarla aynı konuşma yeniden oynatılır |
+| `npm run chat` | Agent ile sohbet: sen müşterisin, agent gerçek modelle cevap verir. **Para harcar**. `--scripted` modelsiz çalışır ama serbest yazılan mesajı anlamaz (agent cevap vermez); yalnızca akışı görmek içindir. `-- whatsapp founder --say="selam\|kaç para\|onaylıyorum"` ile hazır cevaplarla aynı konuşma yeniden oynatılır |
 
 `policy/rules.yaml` ya da `policy/tests.yaml` dosyasını her değiştirdiğinde `npm test` çalıştır.
 
@@ -40,7 +40,8 @@ Bunu denemek için: `npm run chat -- whatsapp unknown`. İlk mesajın hazır sü
 | Gerçek akış: bilet seçimi → teklif → koltuk ayırma → sipariş, uygunluk başvurusu, CRM | Hazır; sandbox'ın kurallarını uygulayan taklit API'ye karşı uçtan uca test edildi |
 | Üç kanal: sesli görüşme (tur tur), WhatsApp, e-posta | Hazır; aynı müşteri kaydı üzerinden |
 | Gerçek sandbox bağlantısı (`sandbox-client`, `real-api`) | **Yazıldı, hiç gerçek istek atılmadı.** İlk iş: `npm run sandbox:check` |
-| Anlama, mesaj yazma, onay kontrolü (model) | **Yazıldı, hiç çalıştırılmadı.** Model anahtarı gelince `npm run eval:extract` |
+| Anlama, mesaj yazma, onay kontrolü (model) | Claude Haiku 5.5 ile çalışıyor ve ölçüldü (`eval/RESULTS.md`); taklit sunucuya karşı uçtan uca denendi |
+| Tipi bilinmeyen müşteri: jenerik ilk mesaj, tipi cevaptan öğrenme, doğru bilet | Hazır; taklit sunucuya karşı test edildi. Gerçek müşteri kaydında hangi alanların geldiği henüz görülmedi |
 | Kademeli yayın, değerlendirici, dashboard, sunum | Yok |
 
 Agent'ı durdurmak için proje klasöründe `STOP` adlı boş bir dosya oluştur; silince kaldığı yerden devam eder.

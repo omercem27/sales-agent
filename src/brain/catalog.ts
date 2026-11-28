@@ -60,9 +60,11 @@ export type SegmentVerdict =
        * weak: yeni bilgi yalnızca bir çıkarım ve elimizdeki açık kayıtla çelişiyor; yok sayılır.
        * needs_approval: söylediği bilet organizatör onayı gerektiriyor, başvuru yapılmalı.
        * pending: başvuru yapıldı, sonuç bekleniyor. rejected: organizatör reddetti.
-       * profile_decides: söylediği bilet onay gerektirmiyor; doğrulayacak kimse yok, önceki kayıt geçerli.
+       * profile_decides: CRM kaydı var ve söylediği bilet onay gerektirmiyor; kayıt geçerli.
+       * confirm_downgrade: daha önce söylediğinden daha UCUZ bir bilete geçmek istiyor; yalnızca emin olup
+       *   olmadığı sorulur (pahalı bilet yeniden önerilmez). "Evet" derse ya da tekrar söylerse kabul edilir.
        */
-      status: "weak" | "needs_approval" | "pending" | "rejected" | "profile_decides";
+      status: "weak" | "needs_approval" | "pending" | "rejected" | "profile_decides" | "confirm_downgrade";
     };
 
 /**
@@ -71,14 +73,28 @@ export type SegmentVerdict =
  * Kayıt üç yerden gelebilir: CRM, müşterinin daha önceki açık sözü, ya da cevaplarından yaptığımız çıkarım.
  * - Kayıt yoksa müşterinin sözünden (ya da çıkarımdan) başka kaynak yoktur; o kullanılır.
  * - Kayıt bir çıkarımsa, müşterinin açık sözü onu düzeltir ("yanlış anladınız, yatırımcıyım").
- * - Kayıt açıksa (CRM ya da kendi sözü) ve müşteri sonradan başka bir tip söylüyorsa sorgusuz geçilmez:
- *   fiyatı görünce "aslında öğrenciyim" diyen müşteriye söz üzerine ucuz bilet satılmaz. Söylediği bilet
- *   organizatör onayı gerektiriyorsa karar organizatöre bırakılır; gerektirmiyorsa kayıt geçerli kalır.
+ * - Kayıt açıksa (CRM ya da kendi sözü) ve müşteri sonradan başka bir tip söylüyorsa:
+ *   - Söylediği bilet organizatör onayı gerektiriyorsa (Student, Investor) karar organizatöre bırakılır.
+ *   - Onay gerektirmiyorsa ve aynı ya da daha PAHALI bir biletse hemen kabul edilir.
+ *   - Onay gerektirmiyorsa ve daha UCUZ bir biletse (fiyatı görünce "aslında çalışanım" diyen kurucu):
+ *     zorlamayız ve pahalı bileti yeniden önermeyiz; yalnızca "emin misiniz" diye sorarız. Müşteri "evet"
+ *     derse ya da tekrar söylerse kabul edilir. Kaç kere sorulacağı ayardır (rules.yaml ticketing.downgrade_confirmations).
+ *   - CRM kaydı varsa onay gerektirmeyen bilete söz üzerine geçilmez; kayıt geçerlidir.
  */
 export function reconcileSegment(
-  input: { record?: Segment; recordBasis?: SegmentBasis; said?: Segment; saidBasis?: "stated" | "inferred"; eligibility?: Record<string, string> },
+  input: {
+    record?: Segment;
+    recordBasis?: SegmentBasis;
+    said?: Segment;
+    saidBasis?: "stated" | "inferred";
+    eligibility?: Record<string, string>;
+    /** Müşteri bu ucuz bilete geçmek istediğini daha önce kaç kere söyledi (bu mesaj hariç). */
+    priorDowngradeAsks?: number;
+  },
   tiers: Tier[],
   mode: SegmentConflictMode = "crm_unless_approved",
+  /** Ucuz bilete geçmeden önce kaç kere "hangisi doğru" diye sorulur. 0: hemen kabul. */
+  downgradeConfirmations = 1,
 ): SegmentVerdict {
   const { record, said } = input;
   if (!said || !record || said === record) return { accepted: true };
@@ -89,7 +105,12 @@ export function reconcileSegment(
   if (input.recordBasis === "inferred") return { accepted: true };
   if (!saidStated) return { accepted: false, recordTier, saidTier, status: "weak" };
   if (mode === "customer") return { accepted: true };
-  if (!saidTier?.requiresApproval) return { accepted: false, recordTier, saidTier, status: "profile_decides" };
+  if (!saidTier?.requiresApproval) {
+    if (input.recordBasis === "crm") return { accepted: false, recordTier, saidTier, status: "profile_decides" };
+    const cheaper = saidTier !== undefined && recordTier !== undefined && saidTier.priceUsd < recordTier.priceUsd;
+    if (!cheaper || (input.priorDowngradeAsks ?? 0) >= downgradeConfirmations) return { accepted: true };
+    return { accepted: false, recordTier, saidTier, status: "confirm_downgrade" };
+  }
   const state = input.eligibility?.[saidTier.id];
   if (state === "approved") return { accepted: true };
   return { accepted: false, recordTier, saidTier, status: state === "requested" ? "pending" : state === "rejected" ? "rejected" : "needs_approval" };

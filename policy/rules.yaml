@@ -52,6 +52,14 @@ ticketing:
   # Kayıtta tip yoksa her iki ayarda da müşterinin sözü kullanılır.
   on_segment_conflict: crm_unless_approved
 
+  # Müşteri önce bir tip söyleyip sonra daha UCUZ bir bilete geçmek isterse (fiyatı görünce "aslında
+  # çalışanım" diyen kurucu): pahalı bileti yeniden önermeyiz, yalnızca bu sayı kadar "emin misiniz"
+  # diye sorarız. Müşteri "evet" derse ya da tekrar söylerse ucuz bilet verilir; "hayır" derse ilk
+  # söylediği kalır. 0: hemen kabul edilir, hiç sorulmaz.
+  # Aynı fiyatlı ya da daha pahalı bilete geçiş her zaman hemen kabul edilir.
+  # Student ve Investor Pass bu ayardan bağımsızdır: onlar için karar organizatörün onayındadır.
+  downgrade_confirmations: 1
+
 rollout:
   # Bir günde en çok kaç müşteriyle İLK KEZ temas kurulur; 0 = sınır yok.
   # 1000 müşteride herkese aynı gün ulaşmak hem bir saate sığmayabilir hem de kötü bir ilk mesajın

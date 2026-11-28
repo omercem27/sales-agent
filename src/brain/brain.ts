@@ -75,6 +75,16 @@ export class ScriptedBrain implements Brain {
     this.meanings = new Map(Object.entries(meanings));
   }
 
+  /** Bu mesajın anlamı tabloda var mı? Yoksa "anlaşılmadı" sayılır. */
+  knows(text: string): boolean {
+    return this.meanings.has(text.trim());
+  }
+
+  /** Tanınan hazır cevaplar. */
+  get known(): string[] {
+    return [...this.meanings.keys()];
+  }
+
   async extract(input: ExtractInput): Promise<Understanding> {
     const known = this.meanings.get(input.text.trim());
     // Tabloda olmayan mesaj: gerçek bir modelin anlayamadığı durumu taklit eder.

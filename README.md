@@ -46,6 +46,18 @@ Bunu denemek için: `npm run chat -- whatsapp unknown`. İlk mesajın hazır sü
 
 Agent'ı durdurmak için proje klasöründe `STOP` adlı boş bir dosya oluştur; silince kaldığı yerden devam eder.
 
+## Gerçek sandbox'a karşı kim çalıştırır
+
+Agent'ın hafızası yerel dosyadadır (`data/agent.db`): kime ne yazıldığı, hangi teklifin verildiği orada durur.
+Bu yüzden **gerçek sandbox'a karşı `npm start` komutunu takımda tek kişi çalıştırır.** İki bilgisayar aynı
+çalışmaya yazarsa ikincisi herkese ilk kez yazıyormuş gibi davranır: müşteriler çift mesaj alır, istekler
+`IDEMPOTENCY_CONFLICT` ile reddedilir. `npm start` bunu fark ederse durur ve nedenini söyler.
+
+Diğer herkes için güvenli komutlar: `npm run chat` (taklit sunucu), `npm run eval:extract` (yalnızca model),
+`npm run sandbox:check` (sandbox'tan yalnızca okur).
+
+Geliştirme çalışmasında 25 müşteri vardır. 1000 kişilik liste sunucuda yalnızca organizatöre açıktır.
+
 ## Gerçek sandbox'a ilk bağlanış
 
 1. `.env.example` dosyasını `.env` adıyla kopyala; `HACKATHON_API_KEY` ve `ANTHROPIC_API_KEY` satırlarını doldur.

@@ -43,7 +43,9 @@ const pollSeconds = Number(process.env.POLL_SECONDS ?? 60);
 const stopFile = join(root, "STOP");
 
 mkdirSync(join(root, "data"), { recursive: true });
-const store = new Store(join(root, "data", "agent.db"));
+// Agent'ın hafızası bu dosyadır: kime ne yazıldı, hangi teklif verildi, hangi olay işlendi. AGENT_DB ile başka bir yol verilebilir.
+const dbPath = process.env.AGENT_DB ?? join(root, "data", "agent.db");
+const store = new Store(dbPath);
 
 // Gün sayacı yarışmanın başlangıcından hesaplanır ve yeniden başlatmalarda değişmez.
 const startedAt = process.env.HACKATHON_STARTED_AT ?? store.getMeta("started_at") ?? new Date().toISOString();
@@ -51,6 +53,35 @@ store.setMeta("started_at", startedAt);
 
 const client = new SandboxClient({ baseUrl: process.env.HACKATHON_API_URL!, apiKey: process.env.HACKATHON_API_KEY! });
 const api = new RealApi(client, { startedAt: new Date(startedAt) });
+
+// Aynı çalışmaya iki ayrı bilgisayardan yazılmaz. Agent'ın hafızası yerel dosyadadır; başka bir bilgisayarda
+// çalıştırılmış bir çalışmaya boş hafızayla başlamak, herkese ilk kez yazıyormuş gibi davranmak demektir:
+// müşteriler aynı teklifi ikinci kez alır, vazgeçmiş müşteriye yeniden yazılmaya çalışılır.
+if (store.all<{ n: number }>("SELECT COUNT(*) AS n FROM decisions")[0].n === 0 && !process.argv.includes("--takeover")) {
+  const me = await client.me();
+  const state = (await client.runState(String((me as Record<string, unknown>).run_id))) as { counts?: Record<string, unknown>; quotes?: { items?: unknown[] } };
+  const count = (group: unknown) => Object.values((group ?? {}) as Record<string, number>).reduce((sum, n) => sum + Number(n), 0);
+  const messages = count(state.counts?.messages_by_status);
+  const calls = count(state.counts?.simulations_by_state);
+  const quotes = state.quotes?.items?.length ?? 0;
+  if (messages + calls + quotes > 0) {
+    console.error(
+      [
+        "DURDU: bu sandbox çalışmasında zaten temas var, ama bu bilgisayardaki hafıza boş.",
+        `  Sunucuda: ${calls} görüşme, ${messages} mesaj, ${quotes} teklif. Yerel kayıt (${dbPath}): hiç karar yok.`,
+        "  Büyük olasılıkla agent başka bir bilgisayardan çalıştırıldı. Aynı çalışmaya iki bilgisayardan yazılırsa",
+        "  müşteriler çift mesaj alır ve istekler IDEMPOTENCY_CONFLICT ile reddedilir.",
+        "",
+        "  Ne yapmalı:",
+        "   - Agent'ı gerçek sandbox'a karşı takımda TEK kişi çalıştırsın. Diğerleri `npm run chat` (taklit sunucu)",
+        "     ve `npm run sandbox:check` (yalnızca okuma) kullansın; ikisi de sandbox'ı değiştirmez.",
+        "   - Çalışmayı baştan almak istiyorsanız önce takımca karar verin, sonra çalışmayı sıfırlayın.",
+        "   - Bilerek devralıyorsanız: npm start -- --takeover",
+      ].join("\n"),
+    );
+    process.exit(1);
+  }
+}
 
 // Modelin etkinlik hakkında söyleyebileceği her şey sunucunun bilgi bankasından okunur.
 const [event, tiers, campaigns] = await Promise.all([api.knowledge(), api.tiers(), api.campaigns()]);

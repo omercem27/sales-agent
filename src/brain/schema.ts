@@ -72,7 +72,50 @@ const fold = (text: string) =>
  * tutarsız çıkıyordu; kelimeye bakmak her seferinde aynı sonucu verir.
  */
 export function segmentBasisOf(segment: keyof typeof TYPE_WORDS, evidence: string): "stated" | "inferred" {
-  return TYPE_WORDS[segment].test(fold(evidence)) ? "stated" : "inferred";
+  // Bilet adı ("Founder Pass") tipin adı değildir.
+  const own = fold(evidence).replace(/\b(founder|investor|community|student)\s+pass\b/g, " ");
+  return TYPE_WORDS[segment].test(own) ? "stated" : "inferred";
+}
+
+const TR_MARK = /[çğıöşü]|\b(ve|bir|bu|için|mi|mı|mu|mü|değil|evet|hayır|teşekkürler|merhaba|lütfen|fiyat|bana|benim|ile|ama|çok|var|yok|nasıl|ne|kadar|buyrun|tamam|peki|bilet|olur|gibi|daha)\b/iu;
+const EN_MARK = /\b(the|is|are|i|you|that|this|please|thanks|thank|price|how|much|what|would|can|could|do|does|not|and|to|for|it|be|have|yes|no|okay|ok|me|my|of|on|in|if|will|with|about|there|any)\b/iu;
+
+/**
+ * Mesajın dili, metnin kendisinden. Bu mesaj tümüyle İngilizceyse "en"dir, önceki mesajlar Türkçe olsa bile:
+ * yapay müşteriler konuşmanın ortasında dil değiştiriyor ve cevabı o dilde bekliyor. Model bunu konuşmanın
+ * geri kalanına bakıp "karışık" sayabiliyordu; sayım her seferinde aynı sonucu verir. Emin olunamazsa `undefined`.
+ */
+export function detectLanguage(text: string): "tr" | "en" | "mixed" | undefined {
+  const sentences = text.split(/(?<=[.!?…])\s+|\n+/u).map((s) => s.trim()).filter((s) => s.length > 2);
+  let tr = 0;
+  let en = 0;
+  for (const s of sentences) {
+    const t = TR_MARK.test(s);
+    const e = EN_MARK.test(s.replace(/[çğıöşüÇĞİÖŞÜ]\S*/gu, " "));
+    if (t && !e) tr++;
+    else if (e && !t) en++;
+    else if (t && e) {
+      // Aynı cümlede iki dilin işareti: Türkçe harf varsa Türkçe cümle içinde İngilizce kelimedir.
+      tr++;
+      en += 0.5;
+    }
+  }
+  if (tr === 0 && en === 0) return undefined;
+  if (en === 0) return "tr";
+  if (tr === 0) return "en";
+  return "mixed";
+}
+
+/**
+ * Sayım ile modelin okuması birleştirilir. Sayım "İngilizce" ya da "karışık" diyorsa o geçerlidir (model, Türkçe
+ * bir konuşmanın ortasındaki İngilizce mesajı kaçırabiliyor). Sayım "Türkçe" diyorsa modelin "karışık" okuması
+ * korunur: "mon tue gelebilirim" gibi kısaltmaları sayım göremez, model görür.
+ */
+function languageOfMessage(text: string, model: "tr" | "en" | "mixed"): "tr" | "en" | "mixed" {
+  const counted = detectLanguage(text);
+  if (counted === "en" || counted === "mixed") return counted;
+  if (counted === "tr") return model === "mixed" ? "mixed" : "tr";
+  return model;
 }
 
 export const ComposeSchema = z.object({
@@ -149,7 +192,7 @@ export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | und
     questions: [...new Set(questions.map((q) => q.text))],
     ...(raw.declinedInfo ? { declinedInfo: true } : {}),
     tone: raw.tone,
-    language: raw.language,
+    language: languageOfMessage(text, raw.language),
     facts: {
       ...(segment ? { segment, segmentBasis: segmentBasisOf(segment, segmentEvidence ?? "") } : {}),
       ...(raw.facts.budgetUsd !== null && Number.isFinite(raw.facts.budgetUsd) && raw.facts.budgetUsd > 0

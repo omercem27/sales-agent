@@ -85,14 +85,14 @@ positive, neutral, irritated. Küfür, sitem, "rahat bırakın" tonu irritated.
 
 ## language
 
-tr, en ya da mixed. Müşterinin yazdığı dil; alıntıladığı bizim mesajımız sayılmaz. Bir dilde yazıp araya başka dilden kelime, kısaltma ya da cümle katıyorsa mixed: "mon tue gelebilirim", "etkinlik free mi", "beni dürtün i can forget". Yalnızca özel isim (şehir, şirket, ürün adı) geçmesi dili karıştırmaz.
+tr, en ya da mixed. Müşterinin BU mesajda yazdığı dil; önceki mesajların dili ve alıntıladığı bizim mesajımız sayılmaz. Mesajın tamamı İngilizceyse, konuşmanın geri kalanı Türkçe olsa da "en" yaz. Bir dilde yazıp araya başka dilden kelime, kısaltma ya da cümle katıyorsa mixed: "mon tue gelebilirim", "etkinlik free mi", "beni dürtün i can forget". Yalnızca özel isim (şehir, şirket, ürün adı) geçmesi dili karıştırmaz.
 
 ## facts: mesajdan öğrenilen bilgiler
 
 Yalnızca müşterinin BU mesajda söylediğini yaz. Söylemediğini tahmin etme; bilmediğin alanı null bırak.
 
 - segment: müşterinin tipi. Müşteriler hakkında önceden bilgimiz yok; kim olduklarını yalnızca yazdıklarından öğreniyoruz ve hangi biletin satılacağını bu alan belirliyor. Dört tip var: founder (kendi girişimi olan kurucu, kurucu ortak), investor (melek yatırımcı, VC, fon yöneticisi), operator (bir şirkette ya da başkasının girişiminde çalışan profesyonel), student (öğrenci).
-  Tipini adıyla söylemesi gerekmez; kendisi hakkında anlattığı şey tek bir tipe işaret ediyorsa yaz: "kurucuyum" ya da "fintech girişimim var" (founder), "I'm an angel investor" ya da "geçen yıl üç startup'a yatırım yaptım" (investor), "öğrenciyim" ya da "Boğaziçi'nde son sınıftayım" (student), "Getir'de ürün yöneticisiyim" (operator).
+  Tipini adıyla söylemesi gerekmez; kendisi hakkında anlattığı şey tek bir tipe işaret ediyorsa yaz: "kurucuyum" ya da "fintech girişimim var" (founder), "I'm an angel investor" ya da "geçen yıl üç startup'a yatırım yaptım" (investor), "öğrenciyim" ya da "Boğaziçi'nde son sınıftayım" (student), "Getir'de ürün yöneticisiyim", "teknoloji sektöründe çalışıyorum" ya da "girişimcilik ekosistemi için çalışıyorum" (operator: bir yerde ya da bir alanda çalıştığını söyleyen, kurucu ya da yatırımcı olduğunu söylemeyen herkes).
 
   Tipi yalnızca müşterinin kendisi hakkında söylediği bir şeyden çıkar. Şunlardan ÇIKARMA, null bırak:
   - Ne aradığı ya da neyle ilgilendiği. "Yatırımcılarla tanışmak istiyorum" diyen yatırımcı değildir (büyük olasılıkla yatırım arayan biridir, ama kurucu mu çalışan mı belli değil). "Startup'lar ilgimi çekiyor" hiçbir tipe işaret etmez.

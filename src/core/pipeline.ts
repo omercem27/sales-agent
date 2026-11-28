@@ -635,19 +635,22 @@ async function makeOffer(
 
 /** Mesajda geçebilecek tutarlar: liste fiyatları, kampanya değerleri ve o müşterinin teklifi. */
 function allowedNumbers(deps: Deps, quote: Quote | undefined): AllowedNumbers {
+  // Sandbox'ın denetçisi, liste fiyatı ya da verilmiş bir teklifin tutarı olmayan her dolar rakamını ihlal sayıyor
+  // ("$40 is neither a list price nor an issued quote"). Bu yüzden kampanyanın indirim tutarı (40 dolar) ve
+  // bilgi bankasındaki örnek tutarlar söylenemez; yalnızca liste fiyatları ve bu müşterinin kendi teklifi söylenir.
   const amounts = deps.catalog.tiers.map((t) => ({ value: t.priceUsd, currency: "USD" }));
-  for (const c of deps.catalog.campaigns) if (c.kind === "fixed") amounts.push({ value: c.value, currency: "USD" });
   // Pazarlıkta söylenen "şu kadar daha az ödüyorsunuz" tutarı da teklifin kendisinden türer.
   const saving = quote?.baseAmount !== undefined ? Math.round((quote.baseAmount - quote.amount) * 100) / 100 : undefined;
   for (const value of [quote?.amount, quote?.baseAmount, quote?.discount, saving]) {
     if (value !== undefined && quote) amounts.push({ value, currency: quote.currency });
   }
-  amounts.push(...(deps.knownNumbers?.amounts ?? []));
   return {
     amounts,
     percents: [...deps.catalog.campaigns.filter((c) => c.kind === "percent").map((c) => c.value), ...(deps.knownNumbers?.percents ?? [])],
   };
 }
+
+const US_ONLY = /usfounder40|abd[’']?de\s+yaşayan|yalnızca\s+abd|sadece\s+abd|amerika[’']?da\s+yaşayan|\bus[- ](?:only|residents?)|residents?\s+of\s+the\s+(?:us|united states)|living\s+in\s+the\s+(?:us|united states)/iu;
 
 /** Teklif, onay isteği ve sipariş teyidi: bu mesajlarda yalnızca teklifteki bilet geçebilir. */
 const OFFERING = ["quote_and_offer", "requote", "ask_confirmation", "confirm_order"];
@@ -858,6 +861,16 @@ async function writeMessage(deps: Deps, input: ComposeInput, notes: string[]): P
   // Tip sorusu gereken mesajda (tipi bilinmeyen müşteri) soru gerçekten sorulmuş olmalı.
   const needsRole = (input.askRole || input.action === "ask_discovery") && segmentOf(input.lead) === undefined;
   const check = (text: string): GuardResult => {
+    // Yalnızca ABD'de yaşayanlara özel kampanyadan, o kampanya bu müşterinin teklifinde değilse söz edilmez:
+    // denetçi bunu "us_only_framing" diye işaretliyor (etkinlik ABD merkezliymiş gibi sunulmamalı).
+    if (input.quote?.campaignCode !== "USFOUNDER40" && US_ONLY.test(text)) {
+      return {
+        ok: false,
+        rule: "no_us_only_framing",
+        detail:
+          "ABD'de yaşayanlara özel indirimden (USFOUNDER40) söz etme: bu müşterinin teklifinde yok ve etkinliği ABD'ye özelmiş gibi gösterir. İndirim sorulduysa yalnızca tekliftekini, teklif yoksa herkese açık olanı (EARLY20) anlat.",
+      };
+    }
     const base = checkDraft({ channel: input.channel, text }, input.lead, allowed, tickets);
     return base.ok && needsRole ? checkRoleQuestion(text) : base;
   };

@@ -97,7 +97,10 @@ export function describeKnownFacts(event: EventKnowledge, tiers: Tier[], campaig
         (t.excludes?.length ? `; dahil değil: ${t.excludes.join(", ")}` : ""),
     )
     .join("\n");
+  // Belirli bir ülkede yaşayanlara özel kampanya modele anlatılmaz: kime uygulanacağına kod karar verir ve
+  // uygulanırsa teklifte görünür. Anlatılırsa model onu herkese "ABD'de yaşayanlara 40 dolar indirim var" diye söylüyor.
   const campaignLines = campaigns
+    .filter((c) => !c.residentCountry)
     .map((c) => {
       const what = c.kind === "percent" ? `%${c.value} indirim` : `${formatUsd(c.value)} indirim`;
       const who = c.residentCountry ? `yalnızca ${c.residentCountry} sakinleri` : "yaşadığı yerden bağımsız";

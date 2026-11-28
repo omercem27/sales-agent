@@ -14,7 +14,7 @@ import type { Lead, Quote } from "../types.ts";
 import { NEUTRAL_UNDERSTANDING } from "./brain.ts";
 import { describeKnownFacts, LlmBrain } from "./llm-brain.ts";
 import { loadPolicy } from "./policy.ts";
-import { emojiOnly, type RawUnderstanding, REQUESTS, sanitize, segmentBasisOf, UnderstandingSchema } from "./schema.ts";
+import { detectLanguage, emojiOnly, type RawUnderstanding, REQUESTS, sanitize, segmentBasisOf, UnderstandingSchema } from "./schema.ts";
 import { z } from "zod";
 import { TEMPLATED_ACTIONS } from "./templates.ts";
 
@@ -188,6 +188,22 @@ describe("modelden geleni temizleme", () => {
     assert.deepEqual(sanitize(change, "x", quote).requests, ["change"]);
   });
 
+  test("mesajın dili metnin kendisinden okunur: konuşma Türkçe olsa da İngilizce mesaj İngilizcedir", () => {
+    assert.equal(detectLanguage("Noted. I want to meet investors, but is that guaranteed?"), "en");
+    assert.equal(detectLanguage("That price works. Yes, I would like to buy it, let us proceed."), "en");
+    assert.equal(detectLanguage("Evet, buyrun. Founder Pass ile yatırımcı görüşmesi garanti mi?"), "tr");
+    assert.equal(detectLanguage("Bu fiyat uygun. Evet, almak istiyorum, devam edelim."), "tr");
+    assert.equal(detectLanguage("Bunu not aldım. I may have a schedule conflict on those dates; are the dates final?"), "mixed");
+    assert.equal(detectLanguage("siz bir haftaya beni durtun i can forget"), "mixed");
+    assert.equal(detectLanguage("👍"), undefined);
+    // Modelin dediği değil, metnin dili geçerli.
+    assert.equal(sanitize(raw({ language: "mixed" }), "Okay, that makes sense. The ticket price feels a bit high to me.", undefined).language, "en");
+  });
+
+  test("bilet adı tipin adı sayılmaz", () => {
+    assert.equal(segmentBasisOf("founder", "Founder Pass ile yatırımcı görüşmesi garanti mi"), "inferred");
+  });
+
   test("tipin dayanağı kodla belirlenir: adı geçiyorsa söylemiştir, geçmiyorsa çıkarımdır", () => {
     assert.equal(segmentBasisOf("founder", "kurucu olarak"), "stated");
     assert.equal(segmentBasisOf("founder", "I'm a co-founder at Acme"), "stated");
@@ -310,7 +326,9 @@ describe("promptlar ve bilinenler", () => {
     const facts = describeKnownFacts(SEED_EVENT, SEED_TIERS, SEED_CAMPAIGNS);
     assert.match(facts, /Founder Pass \(kurucu için\): liste fiyatı \$289/);
     assert.match(facts, /Investor Pass \(yatırımcı için\): liste fiyatı \$549; organizatör onayı gerektirir/);
-    assert.match(facts, /USFOUNDER40: Founder Pass için \$40 indirim; yalnızca US sakinleri/);
+    assert.match(facts, /EARLY20: Founder Pass için %20 indirim/);
+    // Ülkeye özel kampanya modele anlatılmaz: kime uygulanacağına kod karar verir, uygulanırsa teklifte görünür.
+    assert.doesNotMatch(facts, /USFOUNDER40|\$40/);
     assert.match(facts, /dahil OLMAYANLAR: uçak bileti, konaklama, vize/);
     assert.match(facts, /Vaat EDİLEMEYENLER: bire bir yatırımcı görüşmesi/);
     assert.doesNotMatch(facts, /231/, "kampanyalı tutar yalnızca sunucunun teklifinden gelir");

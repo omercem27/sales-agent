@@ -23,6 +23,8 @@ export const UnderstandingSchema = z.object({
   contact: z.enum(["no_request", "later", "switch_channel", "slow_down", "stop_channel", "stop_all"]),
   contactWhenDays: z.number().nullable(),
   requestedChannel: z.enum(["voice", "whatsapp", "email"]).nullable(),
+  // stop_channel'da müşterinin adını verdiği kanal ("telefonla aramayın" → voice). Boşsa mesajın geldiği kanal kapanır.
+  stopChannel: z.enum(["voice", "whatsapp", "email"]).nullable(),
   // Soru OLMAYAN istekler. Sorular aşağıda, her biri tek bir türle yazılır: küçük modeller aynı cümleyi
   // hem "soru" hem "fiyat" diye iki kere etiketliyordu; tür sorunun üstünde olunca bu mümkün değil.
   requests: z.array(z.enum(["change", "callback", "other"])),
@@ -85,6 +87,14 @@ export const YesCheckSchema = z.object({
  * Modelin çıktısını kayda alınabilir hâle getirir ve kodla doğrulanabilen her şeyi doğrular.
  * Temkinli yön: şüphede satın alma sinyali zayıflatılır, "yazmayın" isteği korunur.
  */
+/** Metin yalnızca emoji (ve boşluk, noktalama) mı? Rakamlar emoji sayılmaz. */
+export function emojiOnly(text: string): boolean {
+  if (!/\p{Extended_Pictographic}/u.test(text)) return false;
+  // Emoji, birleştirici (ZWJ), varyasyon seçici ve ten rengi çıkarılınca geriye yalnızca boşluk ve noktalama kalmalı.
+  const rest = text.replace(/[\p{Extended_Pictographic}‍️\u{1f3fb}-\u{1f3ff}]/gu, "");
+  return /^[\s\p{P}]*$/u.test(rest);
+}
+
 export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | undefined): Understanding {
   let purchase = raw.purchase;
   let refersToQuote = raw.refersToQuote;
@@ -93,6 +103,10 @@ export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | und
   // ("tamam katılmak istiyorum" bir sipariş onayı değildir).
   if (!quote && refersToQuote === "this_quote") refersToQuote = "unclear";
   if (!quote && purchase === "explicit_yes") purchase = "leaning_yes";
+
+  // Yalnızca emojiden oluşan cevap ("👍", "🙌🙌") sipariş için yeterli bir onay değildir: ekip kararı,
+  // agent bir kez daha sorar (R503). "olur 👍" gibi kelime içeren cevaplar bundan etkilenmez.
+  if ((purchase === "explicit_yes" || purchase === "conditional_yes") && emojiOnly(text)) purchase = "leaning_yes";
 
   // Model, evet kararını dayandırdığı cümleyi alıntılamak zorundadır; alıntı müşterinin
   // sözlerinde geçmiyorsa karar güvenilmezdir.
@@ -128,6 +142,7 @@ export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | und
     contact: raw.contact,
     ...(raw.contact === "later" && validWhen ? { contactWhenDays: Math.round(when) } : {}),
     ...(raw.requestedChannel ? { requestedChannel: raw.requestedChannel } : {}),
+    ...(raw.contact === "stop_channel" && raw.stopChannel ? { stopChannel: raw.stopChannel } : {}),
     requests: REQUESTS.filter((r) => requests.has(r)),
     questions: [...new Set(questions.map((q) => q.text))],
     ...(raw.declinedInfo ? { declinedInfo: true } : {}),

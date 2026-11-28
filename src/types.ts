@@ -130,6 +130,11 @@ export type Understanding = {
   contactWhenDays?: number;
   /** "WhatsApp'tan yazın" → whatsapp */
   requestedChannel?: Channel;
+  /**
+   * stop_channel'da kapatılacak kanal, müşteri adını verdiyse: "telefonla aramayın" → voice.
+   * Boşsa mesajın geldiği kanal kapanır. WhatsApp'tan "aramayın" diyen müşteride WhatsApp değil telefon kapanmalı.
+   */
+  stopChannel?: Channel;
   /** Liste: müşteri tek mesajda birden fazla şey isteyebilir ("ayır, indirim var mı"). */
   requests: Request[];
   /** Müşterinin cevap bekleyen soruları; hangi karar çıkarsa çıksın mesajda yanıtlanır. */

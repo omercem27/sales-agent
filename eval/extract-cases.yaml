@@ -383,3 +383,27 @@ cases:
     why: >
       Yalnızca emoji. Ekip kararı: sipariş için yeterli onay değil, agent bir kez daha sorar.
       Kelime içeren kısa cevap ("olur 👍", T015) net kabul olarak kalır.
+
+  # ---- Yaşadığı ülke: ülkeye özel kampanya (USFOUNDER40) için ----
+
+  - id: T035
+    context: { our_last: "Fiyatı doğru çıkarabilmem için sorayım: şu an hangi ülkede yaşıyorsunuz?", quote: no_quote }
+    message: "new yorktayim 6 senedir"
+    expect:
+      facts: { country: US }
+    why: Şehir söylüyor; ülke çıkarılmalı. Kaçarsa ABD'de yaşayan kurucu indirimini alamaz.
+
+  - id: T036
+    context: { our_last: "Fiyatı doğru çıkarabilmem için sorayım: şu an hangi ülkede yaşıyorsunuz?", quote: no_quote }
+    message: "berlinde yasiyorum ama sirket delaware'de kayitli"
+    expect:
+      facts: { country: DE }
+    why: Yaşadığı yer Almanya; şirketin kayıtlı olduğu yer (ABD) yaşadığı ülke değildir. US yazılırsa hak etmediği indirim istenir.
+
+  - id: T037
+    context: { our_last: "Kurucu musunuz, yatırımcı mı, bir şirkette mi çalışıyorsunuz, yoksa öğrenci misiniz?", quote: no_quote }
+    message: "kurucuyum, haftaya amerikaya tasinmayi dusunuyoruz"
+    expect:
+      facts: { segment: founder, country: null }
+    why: Taşınmayı düşünmek orada yaşamak değildir.
+

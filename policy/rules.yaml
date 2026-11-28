@@ -60,6 +60,17 @@ ticketing:
   # Student ve Investor Pass bu ayardan bağımsızdır: onlar için karar organizatörün onayındadır.
   downgrade_confirmations: 1
 
+  # Bazı kampanyalar yalnızca belirli bir ülkede yaşayanlara uygulanır (USFOUNDER40: ABD). Müşterinin
+  # yaşadığı ülke kayıtta yoksa bir kere sorulur ("şu an hangi ülkede yaşıyorsunuz?"):
+  #   when_it_changes_price  yalnızca cevap fiyatı değiştirebilecekse: bugün geçerli ülkeye özel kampanya,
+  #                          herkese açık en iyi kampanyadan daha çok indirim veriyorsa. (EARLY20 geçerliyken
+  #                          231,20 < 249 olduğu için sorulmaz; EARLY20'nin süresi dolunca sorulur.)
+  #   always                 ülkeye özel geçerli bir kampanya varsa her zaman sorulur
+  #   never                  hiç sorulmaz; ülke bilinmiyorsa ülkeye özel kampanya uygulanmaz
+  # Kampanyanın tarihi ve uygunluğu her zaman sunucunun kataloğundan ve saatinden okunur; sunucu teklifte
+  # kampanyayı reddederse (CAMPAIGN_NOT_ELIGIBLE) sıradaki en iyi kampanya, o da yoksa kampanyasız teklif istenir.
+  ask_residence: when_it_changes_price
+
 rollout:
   # Bir günde en çok kaç müşteriyle İLK KEZ temas kurulur; 0 = sınır yok.
   # 1000 müşteride herkese aynı gün ulaşmak hem bir saate sığmayabilir hem de kötü bir ilk mesajın

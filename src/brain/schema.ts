@@ -35,6 +35,8 @@ export const UnderstandingSchema = z.object({
   facts: z.object({
     segment: z.enum(["founder", "investor", "operator", "student"]).nullable(),
     budgetUsd: z.number().nullable(),
+    // Müşterinin yaşadığını söylediği ülke, iki harfli kod (US, DE, GB, NL, TR ...). Söylemediyse null.
+    country: z.string().nullable(),
     availableDays: z.array(z.enum(DAYS)).nullable(),
     teamSize: z.number().nullable(),
     wantsBooth: z.boolean().nullable(),
@@ -152,6 +154,9 @@ export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | und
       ...(segment ? { segment, segmentBasis: segmentBasisOf(segment, segmentEvidence ?? "") } : {}),
       ...(raw.facts.budgetUsd !== null && Number.isFinite(raw.facts.budgetUsd) && raw.facts.budgetUsd > 0
         ? { budgetUsd: raw.facts.budgetUsd }
+        : {}),
+      ...(typeof raw.facts.country === "string" && /^[A-Za-z]{2}$/.test(raw.facts.country.trim())
+        ? { country: raw.facts.country.trim().toUpperCase() }
         : {}),
       ...(days.length > 0 ? { availableDays: days } : {}),
       ...(validTeam ? { teamSize } : {}),

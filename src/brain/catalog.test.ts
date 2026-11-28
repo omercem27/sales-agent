@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { SEED_CAMPAIGNS, SEED_TIERS } from "../../eval/seed.ts";
-import { bestCampaign, eligibleCampaigns, planOffer, tierFor, withinBudget, reconcileSegment } from "./catalog.ts";
+import { bestCampaign, eligibleCampaigns, planOffer, tierFor, withinBudget, reconcileSegment, rankedCampaigns, residencyThatMatters } from "./catalog.ts";
 
 const today = new Date("2026-11-28T12:00:00Z");
 const plan = (customer: Parameters<typeof planOffer>[0], on = today, tiers = SEED_TIERS) =>
@@ -141,5 +141,32 @@ describe("doğru kişiye doğru bilet: elimizdeki tip ile müşterinin yeni söz
   test("CRM kaydı varsa onay gerektirmeyen bilete söz üzerine geçilmez", () => {
     assert.equal(status({ record: "founder", recordBasis: "crm", said: "operator", saidBasis: "stated" }), "profile_decides");
     assert.equal(status({ record: "founder", recordBasis: "crm", said: "operator", saidBasis: "stated", priorDowngradeAsks: 3 }), "profile_decides");
+  });
+});
+
+describe("kampanya uygunluğu: tarih ve yaşanılan ülke", () => {
+  const founder = { id: "pass_founder", name: "Founder Pass", segment: "founder", priceUsd: 289, requiresApproval: false, available: 10 } as const;
+  const early = { code: "EARLY20", tierIds: ["pass_founder"], kind: "percent", value: 20, validFrom: "2026-10-31", validTo: "2027-02-28" } as const;
+  const us = { code: "USFOUNDER40", tierIds: ["pass_founder"], residentCountry: "US", kind: "fixed", value: 40, validFrom: "2026-10-31", validTo: "2027-03-15" } as const;
+  const campaigns = [early, us];
+  const november = new Date("2026-11-28T12:00:00Z");
+  const march = new Date("2027-03-05T12:00:00Z");
+  const april = new Date("2027-04-01T12:00:00Z");
+
+  test("geçerli kampanyalar en çok indirim verenden başlar; tarihi geçen ve ülkesi tutmayan elenir", () => {
+    const codes = (country: string | undefined, today: Date) => rankedCampaigns(founder, country, today, campaigns).map((c) => c.code);
+    assert.deepEqual(codes("US", november), ["EARLY20", "USFOUNDER40"]);
+    assert.deepEqual(codes("DE", november), ["EARLY20"]);
+    assert.deepEqual(codes(undefined, november), ["EARLY20"], "ülke bilinmiyorsa ABD kampanyası uygulanmaz");
+    assert.deepEqual(codes("US", march), ["USFOUNDER40"], "EARLY20'nin süresi doldu");
+    assert.deepEqual(codes("US", april), []);
+  });
+
+  test("ülke yalnızca cevabı fiyatı değiştirebilecekse sorulur", () => {
+    const ask = (country: string | undefined, today: Date) => residencyThatMatters(founder, country, today, campaigns);
+    assert.deepEqual(ask(undefined, november), [], "EARLY20 daha iyi: sormak fiyatı değiştirmez");
+    assert.deepEqual(ask(undefined, march), ["US"], "EARLY20 bitti: ABD'de yaşıyorsa 40 dolar indirim var");
+    assert.deepEqual(ask("DE", march), [], "ülke biliniyor");
+    assert.deepEqual(ask(undefined, april), [], "hiçbir kampanya geçerli değil");
   });
 });

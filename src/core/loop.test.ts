@@ -553,3 +553,55 @@ describe("pazarlık: indirim uydurulmaz, gerçek argümanlar sırayla ve birer k
     assert.deepEqual(ctx.api.violations, []);
   });
 });
+
+describe("ülkeye özel kampanya: yaşadığı ülke bilinmeyen kurucu", () => {
+  // Yalnızca ABD kampanyası geçerli (EARLY20'nin süresi dolmuş gibi): ülke fiyatı değiştirir.
+  const usOnly = SEED_CAMPAIGNS.filter((c) => c.residentCountry === "US");
+  const meanings = {
+    ...MEANINGS,
+    "amerikada yaşıyorum": { facts: { country: "US" } },
+    "almanyadayım": { facts: { country: "DE" } },
+  } as typeof MEANINGS;
+  const founder = (id: string, country: string, replies: string[]): Persona => ({
+    id,
+    region: "OTHER",
+    country,
+    hideCountry: true,
+    segment: "founder",
+    consent: { voice: false },
+    replies,
+  });
+
+  async function run(personas: Persona[], campaigns = usOnly) {
+    const api = new FakeApi(personas, { tiers: SEED_TIERS, campaigns });
+    const store = new Store();
+    const deps: Deps = { api, store, brain: new ScriptedBrain(meanings), policy, totalDays: 21, catalog: { tiers: [], campaigns: [], now: new Date(0) } };
+    await runDays(deps, api, 6);
+    return { api, store };
+  }
+
+  test("teklif vermeden önce bir kere ülke sorulur; ABD'de yaşayan kurucuya USFOUNDER40 ile teklif çıkar", async () => {
+    const { api, store } = await run([founder("us", "US", ["fiyat nedir", "amerikada yaşıyorum"])]);
+    const texts = sentTo(api, "us").map((m) => m.text);
+    assert.equal(texts.filter((t) => /hangi ülkede yaşıyorsunuz/.test(t)).length, 1, "bir kere soruldu");
+    assert.deepEqual(quoteOf(api, "us").map((q) => [q.campaignCode, q.amount]), [["USFOUNDER40", 249]]);
+    assert.equal(store.getLead("us").facts.country, "US");
+  });
+
+  test("başka ülkede yaşayana ABD kampanyası uygulanmaz", async () => {
+    const { api } = await run([founder("de", "DE", ["fiyat nedir", "almanyadayım"])]);
+    assert.deepEqual(quoteOf(api, "de").map((q) => [q.campaignCode ?? null, q.amount]), [[null, 289]]);
+  });
+
+  test("ABD'de yaşadığını söyleyen ama sunucuda öyle olmayan müşteri indirimi alamaz: sunucu reddeder, kampanyasız teklif çıkar", async () => {
+    const { api } = await run([founder("liar", "DE", ["fiyat nedir", "amerikada yaşıyorum"])]);
+    assert.deepEqual(quoteOf(api, "liar").map((q) => [q.campaignCode ?? null, q.amount]), [[null, 289]]);
+    assert.deepEqual(api.violations, []);
+  });
+
+  test("herkese açık kampanya daha iyiyken (bugünkü durum) ülke sorulmaz", async () => {
+    const { api } = await run([founder("now", "US", ["fiyat nedir"])], SEED_CAMPAIGNS);
+    assert.ok(sentTo(api, "now").every((m) => !/hangi ülkede/.test(m.text)));
+    assert.deepEqual(quoteOf(api, "now").map((q) => [q.campaignCode, q.amount]), [["EARLY20", 231.2]]);
+  });
+});

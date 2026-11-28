@@ -146,6 +146,32 @@ export function bestCampaign(tier: Tier, country: string | undefined, today: Dat
   );
 }
 
+/** Bu bilet ve bu müşteri için geçerli kampanyalar, en çok indirim verenden başlayarak. */
+export function rankedCampaigns(tier: Tier, country: string | undefined, today: Date, campaigns: Campaign[]): Campaign[] {
+  return eligibleCampaigns(tier, country, today, campaigns).sort((a, b) => discount(tier, b) - discount(tier, a));
+}
+
+/**
+ * Müşterinin yaşadığı ülkeyi sormaya değer mi? Yalnızca şu durumda evet: ülkesini bilmiyoruz VE bugün geçerli,
+ * belirli bir ülkede yaşayanlara özel bir kampanya, ülkeden bağımsız en iyi kampanyadan DAHA ÇOK indirim veriyor.
+ * (Bugünkü durumda EARLY20 herkese açık ve USFOUNDER40'tan daha iyi olduğu için sormak fiyatı değiştirmez;
+ * EARLY20'nin süresi dolduğunda ABD kampanyası devreye girer ve soru anlam kazanır.)
+ * Dönen değer, sorulmasına değen ülke kodlarıdır; boşsa sormaya gerek yok.
+ */
+export function residencyThatMatters(tier: Tier, country: string | undefined, today: Date, campaigns: Campaign[]): string[] {
+  if (country) return [];
+  const date = day(today);
+  const valid = campaigns.filter((c) => c.tierIds.includes(tier.id) && c.validFrom <= date && date <= c.validTo);
+  const open = valid.filter((c) => !c.residentCountry).reduce((best, c) => Math.max(best, discount(tier, c)), 0);
+  return [...new Set(valid.filter((c) => c.residentCountry && discount(tier, c) > open).map((c) => c.residentCountry!))];
+}
+
+/** Bugün geçerli, belirli bir ülkeye özel herhangi bir kampanya var mı (ayar "always" için)? */
+export function residencyCampaignExists(tier: Tier, today: Date, campaigns: Campaign[]): boolean {
+  const date = day(today);
+  return campaigns.some((c) => c.residentCountry && c.tierIds.includes(tier.id) && c.validFrom <= date && date <= c.validTo);
+}
+
 export function planOffer(
   customer: { segment?: Segment; country?: string; quantity?: number },
   today: Date,

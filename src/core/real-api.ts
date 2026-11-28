@@ -125,7 +125,8 @@ export function toTier(tier: Json): Tier | undefined {
 
 export function toCampaign(campaign: Json): Campaign | undefined {
   const code = first(campaign, "code", "campaign_code");
-  if (!code) return undefined;
+  // Sunucunun kapattığı kampanya hiç yokmuş gibi sayılır.
+  if (!code || campaign.active === false) return undefined;
   // Gerçek kayıt: { discount_type: "percentage" | sabit tutar, value: 20, eligible_residence_countries: ["US"] }.
   const type = String(first(campaign, "discount_type", "type") ?? "").toLowerCase();
   const value = first(campaign, "value", "discount_value");

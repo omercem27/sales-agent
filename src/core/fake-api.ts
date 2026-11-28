@@ -34,6 +34,8 @@ export type Persona = {
   id: string;
   region: Lead["region"];
   country?: string;
+  /** Sunucu ülkeyi biliyor ama müşteri kaydında göndermiyor (büyük listede olduğu gibi). */
+  hideCountry?: boolean;
   name?: string;
   segment?: Segment;
   budgetUsd?: number;
@@ -162,7 +164,7 @@ export class FakeApi implements SalesApi {
       id: p.id,
       region: p.region,
       name: p.name,
-      country: p.country,
+      country: p.hideCountry ? undefined : p.country,
       segment: p.segment,
       budgetUsd: p.budgetUsd,
       crmStage: p.crmStage,

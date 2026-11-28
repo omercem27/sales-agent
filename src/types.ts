@@ -38,6 +38,8 @@ export type Facts = {
    * tek bir tipe işaret ediyor ("fintech girişimim var"). Çıkarım düzeltilebilir; söz düzeltilemez (bkz. reconcileSegment).
    */
   segmentBasis?: "stated" | "inferred";
+  /** Müşterinin yaşadığını söylediği ülke (iki harfli kod: US, DE, GB ...). Kampanya uygunluğunu belirler. */
+  country?: string;
   /** Etkinlik iki gün (cumartesi-pazar); bilet seçiminde kullanılmaz, yalnızca bilgi olarak tutulur. */
   availableDays?: Day[];
   /** Kaç bilet istediği; bilinmiyorsa 1. */
@@ -87,6 +89,8 @@ export type Lead = {
   claimedSegment?: Segment;
   /** Müşteriye, istediği daha ucuz bilet için "hangisi doğru" diye kaç kere sorduk (bkz. reconcileSegment). */
   downgradeAsks?: number;
+  /** Yaşadığı ülkeyi sorduk mu? Bir kere sorulur; cevap gelmezse ülkeye özel kampanya uygulanmaz. */
+  residenceAsked?: boolean;
   /** Bu teklif için pazarlıkta kullandığımız argümanlar; her biri bir kere söylenir. Yeni teklifte sıfırlanır. */
   leversUsed?: string[];
   /** "En iyi fiyat bu, karar sizin" dendi: fiyat konusunda bir daha yazılmaz. */

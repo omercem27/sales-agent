@@ -12,7 +12,17 @@
 import type { Brain, ComposeInput } from "../brain/brain.ts";
 import { NEUTRAL_UNDERSTANDING, templateFor } from "../brain/brain.ts";
 import { formatUsd } from "../brain/templates.ts";
-import { type Campaign, planOffer, reconcileSegment, type SegmentConflictMode, type Tier, tierFor } from "../brain/catalog.ts";
+import {
+  type Campaign,
+  planOffer,
+  rankedCampaigns,
+  reconcileSegment,
+  residencyCampaignExists,
+  residencyThatMatters,
+  type SegmentConflictMode,
+  type Tier,
+  tierFor,
+} from "../brain/catalog.ts";
 import { type FirstTouchVariant, isBlankLead, loadFirstTouchVariants, pickVariant, renderVariant } from "../brain/first-touch.ts";
 import { applyLimits, decide, type LimitedDecision, type Policy } from "../brain/policy.ts";
 import {
@@ -538,7 +548,9 @@ async function makeOffer(
     notes: [note],
   });
 
-  const plan = planOffer({ segment: segmentOf(lead), country: lead.country, quantity }, catalog.now, catalog.tiers, catalog.campaigns);
+  // Yaşadığı ülke: kayıttaki önce gelir; kayıtta yoksa müşterinin söylediği. Sunucu kampanyayı ayrıca doğrular.
+  const country = lead.country ?? lead.facts.country;
+  const plan = planOffer({ segment: segmentOf(lead), country, quantity }, catalog.now, catalog.tiers, catalog.campaigns);
   if (plan.kind === "ask_segment") return refuse("ask_discovery", [], "müşteri tipi bilinmiyor: teklif yerine soru");
   if (plan.kind === "sold_out") {
     return refuse("answer", [`${plan.tier.name} için şu an yeterli kontenjan yok; teklif veremiyorum.`], "kontenjan yok");
@@ -559,6 +571,25 @@ async function makeOffer(
     return refuse("acknowledge", [`${tier.name} için uygunluk başvurunuz değerlendiriliyor; sonuç gelince size yazacağım.`], "uygunluk bekleniyor");
   }
 
+  // Ülkeye özel bir kampanya fiyatı değiştirebilecekse ve ülkeyi bilmiyorsak, teklif vermeden önce bir kere
+  // sorarız (rules.yaml: ticketing.ask_residence). İndirimden söz edilmez: soru yansızdır, cevap yönlendirilmez.
+  const mode = (deps.policy.raw.ticketing as { ask_residence?: string } | undefined)?.ask_residence ?? "when_it_changes_price";
+  const worthAsking =
+    mode === "always"
+      ? !country && residencyCampaignExists(tier, catalog.now, catalog.campaigns)
+      : mode === "never"
+        ? false
+        : residencyThatMatters(tier, country, catalog.now, catalog.campaigns).length > 0;
+  if (worthAsking && !lead.residenceAsked) {
+    return {
+      ok: false,
+      lead: { ...lead, residenceAsked: true },
+      fallback: "answer",
+      situation: ["Fiyatı doğru çıkarabilmem için sorayım: şu an hangi ülkede yaşıyorsunuz?"],
+      notes: ["yaşadığı ülke bilinmiyor ve fiyatı değiştirebilir: teklif yerine soru"],
+    };
+  }
+
   const ask = (campaignCode: string | undefined) =>
     api.requestQuote({
       leadId: lead.id,
@@ -567,9 +598,12 @@ async function makeOffer(
       campaignCode,
       idempotencyKey: `${lead.id}:quote:${tier.id}:${quantity}:${campaignCode ?? "none"}:${lead.offersMade}`,
     });
-  let result = await ask(plan.campaignCode);
-  // Kampanya sunucuda geçerli değilse (tarih, kullanım hakkı) kampanyasız teklif istenir.
-  if (!result.ok && result.code === "CAMPAIGN_NOT_ELIGIBLE" && plan.campaignCode) result = await ask(undefined);
+  // Kampanyalar en çok indirim verenden başlanarak denenir. Sunucu birini reddederse (tarih, ülke, kullanım
+  // hakkı) sıradaki, hiçbiri olmazsa kampanyasız teklif istenir: müşteri hak ettiği en iyi fiyatı alır,
+  // hak etmediği indirimi almaz.
+  const codes: (string | undefined)[] = [...rankedCampaigns(tier, country, catalog.now, catalog.campaigns).map((c) => c.code), undefined];
+  let result = await ask(codes[0]);
+  for (let i = 1; i < codes.length && !result.ok && result.code === "CAMPAIGN_NOT_ELIGIBLE"; i++) result = await ask(codes[i]);
   if (!result.ok) {
     const asked: Quote = { id: "", leadId: lead.id, ticketType: tier.id, tierName: tier.name, amount: 0, currency: "USD", status: "expired" };
     return onRefusal(deps, lead, asked, result, "teklif");

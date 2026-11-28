@@ -35,7 +35,7 @@ const raw = (partial: Partial<RawUnderstanding> = {}): RawUnderstanding => ({
   declinedInfo: false,
   tone: "neutral",
   language: "tr",
-  facts: { segment: null, budgetUsd: null, availableDays: null, teamSize: null, wantsBooth: null, needs: [], budget: null, objections: [] },
+  facts: { segment: null, budgetUsd: null, country: null, availableDays: null, teamSize: null, wantsBooth: null, needs: [], budget: null, objections: [] },
   evidence: { purchase: null, contact: null, segment: null },
   ...partial,
 });

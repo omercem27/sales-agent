@@ -49,6 +49,25 @@ segments:
     proof: API_KATALOG
 
 # ---------------------------------------------------------------------------
+# İLK MESAJ — katalog ve müşteri verisi gelince yazılacak
+# ---------------------------------------------------------------------------
+# Üç deneme turunda ilk mesaja yazılan on cevabın beşi, mesajın zaten vermesi gereken bilgiyi sordu
+# ("kim düzenliyor", "neden yazmıştınız", "detayları verebilir misiniz", "ücretsiz mi",
+# "mailimi nereden buldunuz"). Günde bir mesaj ve toplam 21 hak varken bu pahalı.
+first_touch:
+  status: YAZILACAK
+  must_include:
+    - Kim yazıyor ve neden bu kişiye yazıyor (müşteri verisinden somut bir bağ).
+    - Etkinlik hakkında en az bir somut bilgi: tarih, yer ya da kimlerin katıldığı (API_KATALOG).
+    - Ücretli olduğu; müşteri sormak için bir mesaj harcamasın.
+    - Kolay cevaplanan tek bir soru ("hangi günler size uyar?"), soyut bir soru değil.
+    - Çıkış yolu: istemezse tek kelimeyle söyleyebileceği.
+  avoid:
+    - "\"En çok neyi arıyorsunuz?\" gibi cevabı emek isteyen sorular."
+    - Hiçbir somut bilgi içermeyen tanışma mesajı; "bakacağım" diyenin bakacağı bir şey olmalı.
+  experiment: first_touch_message   # birkaç sürüm aynı anda denenecek (rules.yaml: learning.experiments)
+
+# ---------------------------------------------------------------------------
 # İTİRAZLAR — her itiraz en çok bir kere karşılanır (rules.yaml: objection_tried)
 # ---------------------------------------------------------------------------
 objections:

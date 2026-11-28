@@ -180,13 +180,13 @@ describe("deneme konuşması: San Francisco'dan, pazartesi-salı gelebilen müş
       language: "mixed",
     });
     const r = step(lead, { ...base, today: 1, event: "customer_message", quote: "active" }, u);
-    assert.equal(r.decision.ruleId, "R216");
+    assert.equal(r.decision.ruleId, "R216A");
     assert.equal(r.action, "acknowledge");
     assert.deepEqual(
       r.decision.effects.map((e) => e.ruleId),
-      ["R107", "R216"],
+      ["R107"],
     );
-    assert.equal(r.lead.notBefore, 8, "R216 üç gün yazsa da müşterinin istediği bir hafta geçerli");
+    assert.equal(r.lead.notBefore, 8, "müşterinin istediği bir hafta geçerli");
     assert.equal(r.lead.stage, "quoted", '"çok pahalı" diyen müşteri sözlü evet vermiş sayılmaz');
     assert.equal(r.mustAnswer.length, 1);
     lead = r.lead;

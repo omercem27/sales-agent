@@ -10,7 +10,7 @@
 #
 # Gün sayıları ve eşikler ilk tahmindir; değerlendirici sonuçlarına göre ayarlanacak.
 
-version: 4
+version: 5
 
 # ---------------------------------------------------------------------------
 # KAPSAM VE SEÇİM
@@ -79,6 +79,8 @@ learning:
       variants: [same_channel, other_channel]
     - id: first_touch_channel
       variants: [voice, whatsapp, email]
+    - id: first_touch_message     # içerik playbook.yaml: first_touch
+      variants: [concrete_fact_first, question_first]
 
 # ---------------------------------------------------------------------------
 # BOYUTLAR — her alan kapalı bir listedir; model bunların dışında değer döndüremez
@@ -256,9 +258,14 @@ rules:
     do: ask_confirmation      # soruyu yanıtla, son hâli tekrar et, onayı yeniden iste; sipariş açılmaz
 
   - id: R204
-    name: Net evet ama teklif yok ya da süresi dolmuş
-    when: { purchase: explicit_yes, quote: [no_quote, expired] }
+    name: Net evet ama teklif yok ya da süresi dolmuş; bilet seçmek için bilgi yeterli
+    when: { purchase: explicit_yes, quote: [no_quote, expired], facts: complete }
     do: quote_and_offer       # önce güncel fiyat; sipariş için yeniden onay gerekir
+
+  - id: R204B
+    name: Almak istiyor ama bilet seçmek için bilgi eksik ("tamam katılmak istiyorum")
+    when: { purchase: explicit_yes, quote: [no_quote, expired], facts: incomplete }
+    do: ask_discovery         # eksik bilgiyi tek soruyla al; hangi bilet olduğu bilinmeden teklif istenemez
 
   - id: R205
     name: Evet dedi ama neye evet belli değil
@@ -293,11 +300,17 @@ rules:
     effects: { not_before_days: 4 }
     do: wait
 
+  - id: R216A
+    name: Erteledi ve bir süre istedi ("bir haftaya yazın")
+    when: { purchase: deferred, contact: later }
+    do: acknowledge           # kısa teyit: "o gün yazarım". Süre R107'de kaydedildi
+
   - id: R216
-    name: Erteledi — danışacak ya da düşünecek
+    name: Erteledi — danışacak ya da düşünecek ("bakacağım")
     when: { purchase: deferred }
     effects: { not_before_days: 3 }
-    do: acknowledge           # satış yok, itiraz karşılama yok; varsa sorusu yanıtlanır
+    do: wait                  # teyit mesajına hak harcanmaz; sorusu varsa yine yanıtlanır (yükümlülük).
+                              # Bekleme dolunca somut bir bilgiyle dönülür
 
   - id: R221
     name: Net hayır

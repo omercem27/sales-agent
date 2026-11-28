@@ -125,6 +125,20 @@ describe("katman 5 seçenekleri", () => {
   });
 });
 
+describe("mesaj hakkı harcamayan kararlar", () => {
+  const act = (state: State) => decide(policy, { ...suite.defaults, ...state }).action;
+
+  test('"bakacağım" diyene teyit mesajı gitmez; süre isteyene gider', () => {
+    assert.equal(act({ purchase: "deferred" }), "wait");
+    assert.equal(act({ purchase: "deferred", contact: "later" }), "acknowledge");
+  });
+
+  test("bilgi eksikken teklif kararı çıkmaz", () => {
+    assert.equal(act({ purchase: "explicit_yes" }), "ask_discovery");
+    assert.equal(act({ purchase: "explicit_yes", facts: "complete" }), "quote_and_offer");
+  });
+});
+
 describe("sınırlar", () => {
   const base: Counters = {
     today: 5,

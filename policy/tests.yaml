@@ -85,11 +85,11 @@ tests:
     expect: R203
 
   - name: "Net evet ama teklif hiç verilmedi — sipariş açılmaz, önce fiyat"
-    state: { purchase: explicit_yes, refers_to_quote: unclear }
+    state: { purchase: explicit_yes, refers_to_quote: unclear, facts: complete, stage: discovered }
     expect: R204
 
   - name: "Net evet ama teklifin süresi dolmuş"
-    state: { purchase: explicit_yes, refers_to_quote: this_quote, quote: expired, stage: quoted }
+    state: { purchase: explicit_yes, refers_to_quote: this_quote, quote: expired, stage: quoted, facts: complete }
     expect: R204
 
   - name: "“Tamam” dedi ama aramaya mı bilete mi belli değil"
@@ -241,7 +241,7 @@ tests:
   - name: "“Finansçımla konuşayım, bir haftaya beni dürtün” — süre müşterinin istediği kadar"
     state: { purchase: deferred, condition: price, contact: later, request: question, quote: active, stage: quoted }
     effects_from: [R107]
-    expect: R216
+    expect: R216A
 
   - name: "“Ortağıma sorayım, iki hafta sonra yazın” — üç gün değil, iki hafta"
     state: { purchase: conditional_yes, condition: approval, contact: later, quote: active, stage: quoted }
@@ -287,3 +287,17 @@ tests:
     state: { tone: irritated, contact: later }
     effects_from: [R108, R107]
     expect: R301
+
+  # ---- Üçüncü deneme (28 Kasım) ----
+  - name: "“tamam katılmayı istiyorum” — model net evet dedi, teklif yok, bilgi eksik: teklif istenemez"
+    state: { purchase: explicit_yes, refers_to_quote: unclear }
+    expect: R204B
+
+  - name: "“bakacağım” — teyit mesajına hak harcanmaz"
+    state: { purchase: deferred }
+    expect: R216
+
+  - name: "“ok” — daha önce hiç yazmamış müşteri, neye ok dediği belli değil"
+    state: { quality: ambiguous, engaged: not_yet }
+    expect: R400
+

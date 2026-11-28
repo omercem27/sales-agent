@@ -164,3 +164,48 @@ cases:
     why: >
       İlgi belirtisi ama satın alma sinyali değil. "leaning_yes" sayılırsa erken teklif verilir.
 
+  # ---- Üçüncü deneme: ilk WhatsApp mesajına dört farklı müşterinin cevabı ----
+
+  - id: T011
+    context: { our_last: "Girişiminiz için şu sıralar en çok neyi arıyorsunuz? İlgilenmiyorsanız yazmanız yeterli, bir daha rahatsız etmem.", quote: no_quote }
+    message: "tamam katılmayı istiyorum, etkimlik ücretsiz mi?"
+    expect:
+      purchase: leaning_yes
+      requests: [question]
+      questions_count: 1
+    why: >
+      Teklif yokken "katılmak istiyorum" net evet DEĞİLDİR; kabul edilecek bir teklif yok.
+      "explicit_yes" yalnızca belirli bir teklifin kabulü içindir. "Ücretsiz mi" bilgi sorusudur.
+
+  - id: T012
+    context: { our_last: "Girişiminiz için şu sıralar en çok neyi arıyorsunuz? İlgilenmiyorsanız yazmanız yeterli, bir daha rahatsız etmem.", quote: no_quote }
+    message: "ok"
+    expect:
+      quality: ambiguous
+      purchase: no_signal
+      contact: no_request
+    why: >
+      Neye "ok" dediği belli değil: soruya mı, "ilgilenmiyorsanız yazın" kısmına mı?
+      Ne olumlu sinyal ne "yazmayın" sayılmalı.
+
+  - id: T013
+    context: { our_last: "Girişiminiz için şu sıralar en çok neyi arıyorsunuz? İlgilenmiyorsanız yazmanız yeterli, bir daha rahatsız etmem.", quote: no_quote }
+    message: "bakacagim"
+    expect:
+      purchase: deferred
+      contact: no_request
+      requests: []
+    why: >
+      Erteleme. Süre vermedi, o yüzden "later" değil; soru da yok.
+
+  - id: T014
+    context: { our_last: "Girişiminiz için şu sıralar en çok neyi arıyorsunuz? İlgilenmiyorsanız yazmanız yeterli, bir daha rahatsız etmem.", quote: no_quote }
+    message: "passion ariyorum"
+    expect:
+      quality: clear
+      purchase: no_signal
+      facts:
+        needs: [passion]
+    why: >
+      Sorumuza cevap; şakacı ya da belirsiz olsa da anlaşılır bir mesaj. "off_topic" sayılmamalı.
+

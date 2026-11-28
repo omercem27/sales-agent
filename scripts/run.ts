@@ -31,7 +31,7 @@ const root = join(import.meta.dirname, "..");
 if (existsSync(join(root, ".env"))) process.loadEnvFile(join(root, ".env"));
 
 const missing = ["HACKATHON_API_URL", "HACKATHON_API_KEY"].filter((name) => !process.env[name]);
-if (!process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY) missing.push("ANTHROPIC_API_KEY ya da OPENAI_API_KEY");
+if (!process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY) missing.push("bir model anahtarı (GEMINI_API_KEY, OPENAI_API_KEY ya da ANTHROPIC_API_KEY)");
 if (missing.length > 0) {
   console.error(`.env içinde eksik: ${missing.join(", ")}. Örnek için .env.example dosyasına bakın.`);
   process.exit(1);

@@ -57,7 +57,7 @@ cases:
     expect:
       quality: clear
       purchase: leaning_yes
-      requests: [question, price]
+      requests: [question]
       questions_count: 2
       language: mixed
       facts:

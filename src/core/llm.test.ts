@@ -9,7 +9,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 
 const saved = { ...process.env };
 beforeEach(() => {
-  for (const name of ["ANTHROPIC_API_KEY", "LLM_PROVIDER", "MODEL_EXTRACT", "MODEL_COMPOSE", "MODEL_VERIFY", "OPENAI_REASONING_EFFORT"]) delete process.env[name];
+  for (const name of ["ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "LLM_PROVIDER", "MODEL_EXTRACT", "MODEL_COMPOSE", "MODEL_VERIFY", "OPENAI_REASONING_EFFORT"]) delete process.env[name];
   process.env.OPENAI_API_KEY = "sk-test";
   process.env.OPENAI_MODEL = "test-model";
 });
@@ -59,6 +59,8 @@ describe("sağlayıcı seçimi", () => {
     assert.throws(() => MODELS.compose, /OPENAI_MODEL/);
     process.env.ANTHROPIC_API_KEY = "y";
     assert.equal(MODELS.compose, "claude-opus-5-5");
+    process.env.ANTHROPIC_MODEL = "claude-haiku-5-5";
+    assert.equal(MODELS.compose, "claude-haiku-5-5");
   });
 });
 

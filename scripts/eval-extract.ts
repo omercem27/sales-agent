@@ -19,7 +19,7 @@ import type { Lead, Quote } from "../src/types.ts";
 
 const root = join(import.meta.dirname, "..");
 if (existsSync(join(root, ".env"))) process.loadEnvFile(join(root, ".env"));
-if (!process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY) {
+if (!process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY) {
   console.error("Model anahtarı bulunamadı. .env içine ANTHROPIC_API_KEY ya da OPENAI_API_KEY (ve OPENAI_MODEL) yazın.");
   process.exit(1);
 }
@@ -75,7 +75,11 @@ const results = await Promise.all(
     const understanding = await brain.extract({ text, ourLast, quote: c.context.quote === "active" ? quote : undefined, lead });
     return { c, understanding, fields: scoreCase(c.expect, understanding) };
   }),
-);
+).catch((error) => {
+  // Kimlik ya da bakiye hatasında yığın dökümü yerine okunur bir mesaj.
+  console.error(`Model çağrısı başarısız: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(1);
+});
 
 let fieldsOk = 0;
 let fieldsTotal = 0;

@@ -1,9 +1,11 @@
 // Model çağrılarının tek geçtiği yer: sağlayıcı seçimi, eşzamanlılık sınırı, tekrar deneme, kullanım kaydı.
 //
-// İki sağlayıcı desteklenir; hangisinin anahtarı .env içindeyse o kullanılır:
-//   - Anthropic (ANTHROPIC_API_KEY): resmî SDK ile. Varsayılan model claude-opus-5-5.
+// Üç sağlayıcı desteklenir; hangisinin anahtarı .env içindeyse o kullanılır:
+//   - Anthropic (ANTHROPIC_API_KEY): resmî SDK ile. Model ANTHROPIC_MODEL; yazılmazsa claude-opus-5-5.
 //   - OpenAI (OPENAI_API_KEY): Chat Completions uç noktasına doğrudan HTTP ile. Model adı zorunlu: OPENAI_MODEL.
-// İkisi de varsa LLM_PROVIDER=anthropic | openai ile seçilir.
+//   - Gemini (GEMINI_API_KEY): Google'ın OpenAI uyumlu uç noktası üzerinden, aynı HTTP yoluyla.
+//     Model yazılmazsa gemini-flash-latest.
+// Birden fazlası varsa LLM_PROVIDER=anthropic | openai | gemini ile seçilir.
 // Sistemin geri kalanı sağlayıcıyı bilmez: şemaya uyan bir cevap ister, o kadar.
 //
 // Kimlik bilgisi ortamdan okunur; koda yazılmaz.
@@ -12,7 +14,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { z } from "zod";
 
-export type Provider = "anthropic" | "openai";
+export type Provider = "anthropic" | "openai" | "gemini";
 
 export type LlmUsage = {
   kind: string;
@@ -60,8 +62,17 @@ export class LlmHttpError extends Error {
 }
 
 export function detectProvider(env: NodeJS.ProcessEnv = process.env): Provider {
-  if (env.LLM_PROVIDER === "openai" || env.LLM_PROVIDER === "anthropic") return env.LLM_PROVIDER;
-  return env.OPENAI_API_KEY && !env.ANTHROPIC_API_KEY ? "openai" : "anthropic";
+  if (env.LLM_PROVIDER === "openai" || env.LLM_PROVIDER === "anthropic" || env.LLM_PROVIDER === "gemini") return env.LLM_PROVIDER;
+  if (env.ANTHROPIC_API_KEY) return "anthropic";
+  if (env.OPENAI_API_KEY) return "openai";
+  return env.GEMINI_API_KEY ? "gemini" : "anthropic";
+}
+
+/** OpenAI uyumlu yolun (OpenAI ya da Gemini) adresi ve anahtarı. */
+function compatEndpoint(provider: Provider): { baseUrl: string; key: string | undefined } {
+  return provider === "gemini"
+    ? { baseUrl: process.env.GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com/v1beta/openai", key: process.env.GEMINI_API_KEY }
+    : { baseUrl: process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1", key: process.env.OPENAI_API_KEY };
 }
 
 /** Hangi adım hangi modeli kullanır. Çağrı anında okunur: .env yüklendikten sonra doğru değeri verir. */
@@ -80,7 +91,9 @@ export const MODELS = {
 function modelFor(variable: string): string {
   const specific = process.env[variable];
   if (specific) return specific;
-  if (detectProvider() === "anthropic") return "claude-opus-5-5";
+  const provider = detectProvider();
+  if (provider === "anthropic") return process.env.ANTHROPIC_MODEL || "claude-opus-5-5";
+  if (provider === "gemini") return process.env.GEMINI_MODEL || "gemini-flash-latest";
   const model = process.env.OPENAI_MODEL;
   if (!model) throw new Error("OpenAI kullanılıyor ama model adı yok: .env içine OPENAI_MODEL=... yazın.");
   return model;
@@ -137,7 +150,7 @@ export class Llm {
     await this.acquire();
     const started = performance.now();
     try {
-      const result = this.provider === "openai" ? await this.viaOpenAi(call) : await this.viaAnthropic(call);
+      const result = this.provider === "anthropic" ? await this.viaAnthropic(call) : await this.viaOpenAi(call);
       this.onUsage?.({ kind: call.kind, model: call.model, ms: Math.round(performance.now() - started), ...result.usage });
       if (result.value === null) return null;
       // Sağlayıcı şemayı garanti etse de cevap bir kere de burada doğrulanır.
@@ -185,17 +198,32 @@ export class Llm {
       // Akıl yürüten modellerde derinlik ayarı; diğer modeller bu alanı reddettiği için yalnızca istenirse gönderilir.
       ...(process.env.OPENAI_REASONING_EFFORT ? { reasoning_effort: process.env.OPENAI_REASONING_EFFORT } : {}),
     };
+    const { baseUrl, key } = compatEndpoint(this.provider);
+
+    const timeoutMs = Number(process.env.LLM_TIMEOUT_SECONDS ?? 60) * 1000;
 
     for (let attempt = 0; ; attempt++) {
-      const response = await this.fetchImpl(`${process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1"}/chat/completions`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
+      let response: Response;
+      try {
+        response = await this.fetchImpl(`${baseUrl}/chat/completions`, {
+          method: "POST",
+          // Yoğun bir model isteği dakikalarca askıda bırakabilir; bir müşteri bütün turu kilitlememeli.
+          signal: AbortSignal.timeout(timeoutMs),
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      } catch (error) {
+        // Zaman aşımı ve bağlantı hataları geçicidir: birkaç kere denenir, sonra o müşteri bu tur atlanır.
+        if (attempt < 2) {
+          await this.sleep(Math.min(1000 * 2 ** attempt, 8000));
+          continue;
+        }
+        throw new Error(`Model cevap vermedi (${error instanceof Error ? error.name : "hata"}); ${attempt + 1} deneme`);
+      }
       if (!response.ok) {
         const text = await response.text();
         // Kota aşımı ve sunucu hataları beklenip tekrar denenir; diğerleri (kimlik, bakiye, hatalı istek) denenmez.
-        if ((response.status === 429 || response.status >= 500) && attempt < 4 && !/insufficient_quota/.test(text)) {
+        if ((response.status === 429 || response.status >= 500) && attempt < 4 && !/insufficient_quota|exceeded your current quota/.test(text)) {
           const retryAfter = Number(response.headers.get("retry-after"));
           await this.sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : Math.min(1000 * 2 ** attempt, 16000));
           continue;

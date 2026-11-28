@@ -10,10 +10,13 @@
     "policy:check": "node scripts/policy-check.ts",
     "decide": "node scripts/decide.ts",
     "trial": "node scripts/trial.ts",
-    "simulate": "node scripts/simulate.ts"
+    "simulate": "node scripts/simulate.ts",
+    "eval:extract": "node scripts/eval-extract.ts",
+    "chat": "node scripts/chat.ts"
   },
   "dependencies": {
-    "yaml": "^2.9.1"
+    "@anthropic-ai/sdk": "^1.14.0",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
   }
 }
-

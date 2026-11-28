@@ -1,0 +1,85 @@
+// Anlama adımını gerçek modelle ölçer: eval/extract-cases.yaml içindeki her mesajı okutur,
+// sonucu beklenenle karşılaştırır.
+//
+//   npm run eval:extract              bütün örnekler
+//   npm run eval:extract -- T004      tek örnek
+//
+// HER ÇALIŞTIRMA PARA HARCAR: örnek başına bir model çağrısı. .env içinde ANTHROPIC_API_KEY gerekir.
+// prompts/extract.md her değiştiğinde çalıştırın; puan düşerse değişiklik bir şeyi bozmuştur.
+
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parse } from "yaml";
+import { type ExtractCase, scoreCase } from "../eval/score.ts";
+import { LlmBrain } from "../src/brain/llm-brain.ts";
+import { FAKE_CATALOG } from "../src/core/fake-api.ts";
+import { Llm, type LlmUsage, MODELS } from "../src/core/llm.ts";
+import { stripQuoted } from "../src/guard/index.ts";
+import type { Lead, Quote } from "../src/types.ts";
+
+const root = join(import.meta.dirname, "..");
+if (existsSync(join(root, ".env"))) process.loadEnvFile(join(root, ".env"));
+if (!process.env.ANTHROPIC_API_KEY) {
+  console.error("ANTHROPIC_API_KEY bulunamadı. .env.example dosyasını .env adıyla kopyalayıp anahtarı yazın.");
+  process.exit(1);
+}
+
+const only = process.argv[2];
+const { cases } = parse(readFileSync(join(root, "eval", "extract-cases.yaml"), "utf8")) as { cases: ExtractCase[] };
+const selected = only ? cases.filter((c) => c.id === only) : cases;
+
+const usage: LlmUsage[] = [];
+const brain = new LlmBrain(new Llm({ concurrency: 4, onUsage: (u) => usage.push(u) }), FAKE_CATALOG);
+
+const lead: Lead = {
+  id: "eval",
+  region: "US",
+  stage: "contacted",
+  facts: { objections: [] },
+  readiness: "mid",
+  fatigue: "normal",
+  consent: { voice: true, whatsapp: true, email: true },
+  cadence: "normal",
+  objectionsHandled: [],
+  clarifyAsked: false,
+  engaged: false,
+  guarded: false,
+  offersMade: 0,
+  needsReview: false,
+  variants: {},
+};
+// Örneklerde teklifin ayrıntısı yok; "geçerli bir teklif var" bilgisini taşıyan bir yer tutucu.
+const quote: Quote = { id: "q", leadId: "eval", ticketType: "week", amount: 500, currency: "USD", status: "active" };
+
+console.log(`Model: ${MODELS.extract} · prompt sürümü ${brain.version} · ${selected.length} örnek\n`);
+
+const results = await Promise.all(
+  selected.map(async (c) => {
+    const ourLast = c.context.our_last;
+    const text = stripQuoted(c.message, ourLast ? [ourLast] : []);
+    const understanding = await brain.extract({ text, ourLast, quote: c.context.quote === "active" ? quote : undefined, lead });
+    return { c, understanding, fields: scoreCase(c.expect, understanding) };
+  }),
+);
+
+let fieldsOk = 0;
+let fieldsTotal = 0;
+let casesOk = 0;
+for (const { c, fields } of results) {
+  const failed = fields.filter((f) => !f.ok);
+  fieldsOk += fields.length - failed.length;
+  fieldsTotal += fields.length;
+  if (failed.length === 0) casesOk++;
+  console.log(`${failed.length === 0 ? "GEÇTİ" : "KALDI"}  ${c.id}  ${c.message.trim().split("\n").at(-1)!.slice(0, 60)}`);
+  for (const f of failed) {
+    console.log(`         ${f.field}: beklenen ${JSON.stringify(f.expected)}, çıkan ${JSON.stringify(f.actual)}`);
+  }
+}
+
+const tokensIn = usage.reduce((s, u) => s + u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens, 0);
+const tokensOut = usage.reduce((s, u) => s + u.outputTokens, 0);
+const cached = usage.reduce((s, u) => s + u.cacheReadTokens, 0);
+const avgMs = Math.round(usage.reduce((s, u) => s + u.ms, 0) / Math.max(usage.length, 1));
+console.log(`\nÖrnek: ${casesOk}/${results.length} tam doğru · alan: ${fieldsOk}/${fieldsTotal}`);
+console.log(`Kullanım: ${tokensIn} girdi (${cached} önbellekten), ${tokensOut} çıktı token · çağrı başına ${avgMs} ms`);
+if (casesOk < results.length) process.exitCode = 1;

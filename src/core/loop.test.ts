@@ -163,6 +163,33 @@ describe("tekrar güvenliği", () => {
   });
 });
 
+describe("hata yalıtımı", () => {
+  test("bir müşterideki hata diğerlerini durdurmaz; o müşteri sonraki çalıştırmada yeniden denenir", async () => {
+    const { api, store, deps } = setup();
+    await runDay(deps);
+    api.advanceDay();
+
+    // Model yalnızca bir müşterinin mesajında hata veriyor (ör. zaman aşımı).
+    const extract = deps.brain.extract.bind(deps.brain);
+    let failing = true;
+    deps.brain.extract = async (input) => {
+      if (failing && input.lead.id === "buyer") throw new Error("model zaman aşımı");
+      return extract(input);
+    };
+
+    const summary = await runDay(deps);
+    assert.deepEqual(summary.errors, ["buyer: model zaman aşımı"]);
+    assert.ok(api.sent.some((m) => m.leadId === "changer" && m.day === 2), "diğer müşteri işlendi");
+    assert.equal(store.unhandledEvents().map((e) => e.leadId).join(), "buyer", "mesajı kaybolmadı");
+
+    failing = false;
+    const retry = await runDay(deps);
+    assert.deepEqual(retry.errors, []);
+    assert.ok(api.sent.some((m) => m.leadId === "buyer" && m.day === 2 && m.text.includes("600 USD")));
+    assert.deepEqual(api.violations, []);
+  });
+});
+
 describe("durdurma", () => {
   test("STOP dosyası varken hiçbir şey gönderilmez; kaldırılınca kuyruk gider", async () => {
     const { api, deps } = setup();

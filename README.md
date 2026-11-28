@@ -22,6 +22,8 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 | `npm run decide -- '{"purchase":"deferred"}'` | Tek bir durumu elle dene: hangi kural çalışıyor |
 | `npm run trial -- reset` | Müşteri rolüyle çok adımlı deneme konuşması; komutlar `scripts/trial.ts` başında |
 | `npm run simulate` | 21 günlük simülasyon, taklit API ve yazılı müşterilerle; `-- 143` ile 1001 müşteri |
+| `npm run eval:extract` | Anlama adımını gerçek modelle ölçer (14 örnek). **Para harcar**, model anahtarı gerekir |
+| `npm run chat` | Agent ile sohbet: sen müşterisin, agent gerçek modelle cevap verir. **Para harcar** |
 
 `policy/rules.yaml` ya da `policy/tests.yaml` dosyasını her değiştirdiğinde `npm test` çalıştır.
 
@@ -32,7 +34,7 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 | Karar tablosu, denetim, sipariş kapısı | Hazır, test edildi |
 | Veritabanı, gönderim kuyruğu, saatlik döngü | Hazır; taklit API'ye karşı 21 gün uçtan uca test edildi |
 | Organizatör API bağlantısı | **Yok.** `src/core/api.ts` arayüzünü uygulayan tek dosya yazılacak (doküman bekleniyor) |
-| Anlama ve mesaj yazma (model) | **Yok.** `src/brain/brain.ts` arayüzünü uygulayan sürüm yazılacak (model anahtarı bekleniyor) |
+| Anlama, mesaj yazma, onay kontrolü (model) | **Yazıldı, hiç çalıştırılmadı.** Model anahtarı gelince `npm run eval:extract` ile ölçülecek |
 | Sesli görüşme, kademeli yayın, değerlendirici, dashboard | Yok |
 
 Agent'ı durdurmak için proje klasöründe `STOP` adlı boş bir dosya oluştur; silince kaldığı yerden devam eder.
@@ -58,6 +60,9 @@ Agent'ı durdurmak için proje klasöründe `STOP` adlı boş bir dosya oluştur
 | `src/core/loop.ts` | Bir günü çalıştırır: olaylar, gönderim, yeni gün kararları, CRM |
 | `src/core/fake-api.ts`, `eval/personas.ts` | Taklit API ve yazılı müşteri senaryoları |
 | `src/brain/brain.ts`, `templates.ts` | Model arayüzü, model yokken kullanılan sahte beyin, güvenli şablonlar |
+| `src/brain/llm-brain.ts`, `schema.ts` | Modeli çağıran gerçek beyin; modelin doldurduğu form ve gelen cevabın temizliği |
+| `prompts/` | Anlama, yazma ve onay promptları; düz metin, kod bilmeden düzenlenir |
+| `src/core/llm.ts` | Model çağrıları: eşzamanlılık sınırı, tekrar deneme, kullanım kaydı |
 
 ## Kurallar
 

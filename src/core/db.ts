@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS messages (
   rule_id   TEXT,
   is_reply  INTEGER NOT NULL DEFAULT 0,
   status    TEXT NOT NULL,        -- gelen: received | handled · giden: pending | sent | failed | cancelled
-  detail    TEXT
+  detail    TEXT,
+  understanding TEXT              -- gelen: modelin mesajdan anladığı (JSON)
 );
 CREATE INDEX IF NOT EXISTS messages_lead ON messages (lead_id, id);
 CREATE INDEX IF NOT EXISTS messages_queue ON messages (direction, status, day);
@@ -68,6 +69,20 @@ CREATE TABLE IF NOT EXISTS decisions (
   note        TEXT
 );
 CREATE INDEX IF NOT EXISTS decisions_lead_day ON decisions (lead_id, day);
+
+-- Her model çağrısı: maliyet ve hız takibi için.
+CREATE TABLE IF NOT EXISTS llm_calls (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  day           INTEGER NOT NULL,
+  kind          TEXT NOT NULL,    -- extract | compose | yes_check
+  model         TEXT NOT NULL,
+  input_tokens  INTEGER NOT NULL,
+  output_tokens INTEGER NOT NULL,
+  cache_read    INTEGER NOT NULL,
+  cache_write   INTEGER NOT NULL,
+  ms            INTEGER NOT NULL,
+  refused       INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
@@ -164,6 +179,21 @@ export class Store {
 
   markHandled(eventId: string): void {
     this.db.prepare("UPDATE messages SET status = 'handled' WHERE key = ?").run(eventId);
+  }
+
+  /** Modelin bir müşteri mesajından anladığını saklar: değerlendirme ve dashboard için. */
+  saveUnderstanding(eventId: string, understanding: unknown): void {
+    this.db.prepare("UPDATE messages SET understanding = ? WHERE key = ?").run(JSON.stringify(understanding), eventId);
+  }
+
+  /** Son konuşma, eskiden yeniye. Yalnızca gerçekten gönderilen ve alınan mesajlar. */
+  history(leadId: string, limit = 8): { from: "us" | "customer"; text: string }[] {
+    const rows = this.db
+      .prepare(
+        "SELECT direction, text FROM messages WHERE lead_id = ? AND status IN ('sent', 'received', 'handled') ORDER BY id DESC LIMIT ?",
+      )
+      .all(leadId, limit) as { direction: string; text: string }[];
+    return rows.reverse().map((r) => ({ from: r.direction === "out" ? "us" : "customer", text: r.text }));
   }
 
   // ---- gönderim kuyruğu ----------------------------------------------------
@@ -300,6 +330,16 @@ export class Store {
       .prepare("SELECT 1 FROM messages WHERE lead_id = ? AND day = ? AND direction = 'out' AND status IN ('pending', 'sent') LIMIT 1")
       .get(leadId, day);
     return Boolean(decided || queued);
+  }
+
+  // ---- model kullanımı -----------------------------------------------------
+
+  logLlmCall(day: number, u: { kind: string; model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; ms: number; refused: boolean }): void {
+    this.db
+      .prepare(
+        "INSERT INTO llm_calls (day, kind, model, input_tokens, output_tokens, cache_read, cache_write, ms, refused) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(day, u.kind, u.model, u.inputTokens, u.outputTokens, u.cacheReadTokens, u.cacheWriteTokens, u.ms, u.refused ? 1 : 0);
   }
 
   // ---- genel ---------------------------------------------------------------

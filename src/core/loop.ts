@@ -9,6 +9,7 @@
 import { existsSync } from "node:fs";
 import { afterAction } from "../brain/state.ts";
 import { checkConsent } from "../guard/index.ts";
+import { isFatalLlmError } from "./llm.ts";
 import type { Deps } from "./pipeline.ts";
 import { handleCustomerMessage, handleDayTick } from "./pipeline.ts";
 
@@ -18,6 +19,8 @@ export type DaySummary = {
   sent: number;
   failed: number;
   cancelled: number;
+  /** Tek bir müşteride çıkan ve diğerlerini etkilemeyen hatalar; o müşteri bir sonraki çalıştırmada yeniden denenir. */
+  errors: string[];
   /** Gönderim durdurulduysa nedeni. */
   halted?: string;
 };
@@ -30,7 +33,18 @@ export type LoopOptions = {
 export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<DaySummary> {
   const { api, store } = deps;
   const today = await api.currentDay();
-  const summary: DaySummary = { day: today, events: 0, sent: 0, failed: 0, cancelled: 0 };
+  const summary: DaySummary = { day: today, events: 0, sent: 0, failed: 0, cancelled: 0, errors: [] };
+
+  // Bir müşterideki hata (model zaman aşımı, beklenmedik veri) diğer 999'unu durdurmamalı.
+  // Kimlik ve bakiye hataları ise herkes için aynıdır; onlarda döngü durur.
+  const isolated = async (leadId: string, work: () => Promise<void>) => {
+    try {
+      await work();
+    } catch (error) {
+      if (isFatalLlmError(error)) throw error;
+      summary.errors.push(`${leadId}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
 
   if (store.getMeta("seeded") !== "1") {
     for (const seed of await api.listLeads()) store.addSeed(seed);
@@ -48,12 +62,14 @@ export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<Day
   await flush(deps, today, summary, options);
 
   // 3. Müşteri mesajları: cevap verenler önce işlenir.
-  for (const event of store.unhandledEvents()) await handleCustomerMessage(deps, event, today);
+  for (const event of store.unhandledEvents()) {
+    await isolated(event.leadId, () => handleCustomerMessage(deps, event, today));
+  }
   await flush(deps, today, summary, options);
 
   // 4. Yeni gün kararları: bugün henüz dokunulmamış müşteriler.
   for (const id of store.leadIds()) {
-    if (!store.touchedToday(id, today)) await handleDayTick(deps, id, today);
+    if (!store.touchedToday(id, today)) await isolated(id, () => handleDayTick(deps, id, today));
   }
   await flush(deps, today, summary, options);
 

@@ -63,6 +63,11 @@ export class FakeApi implements SalesApi {
     this.day++;
   }
 
+  /** Senaryo dışı bir müşteri cevabı ekler (sohbet aracında insanın yazdığı mesaj). */
+  inject(leadId: string, channel: Channel, text: string): void {
+    this.events.push({ eventId: `e${this.events.length + 1}`, leadId, channel, text, day: this.day });
+  }
+
   /** Aynı anahtarla gelen isteği tekrar işlemez, ilk cevabı döndürür. */
   private once<T>(key: string, run: () => T): T {
     if (!this.seen.has(key)) this.seen.set(key, run());

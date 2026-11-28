@@ -56,6 +56,7 @@ export async function handleCustomerMessage(deps: Deps, event: InboundEvent, tod
     understanding.contact = stop.scope === "all" ? "stop_all" : "stop_channel";
   }
 
+  store.saveUnderstanding(event.eventId, understanding);
   lead = absorb(lead, understanding);
   await act(deps, lead, {
     today,
@@ -192,7 +193,7 @@ async function act(deps: Deps, startLead: Lead, t: Trigger): Promise<void> {
       lead,
       quote,
       mustAnswer: obligated.mustAnswer,
-      history: [],
+      history: store.history(lead.id),
     }, notes);
 
     if (text === null) {

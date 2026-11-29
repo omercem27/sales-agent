@@ -14,18 +14,18 @@ Takım: Ömer Cem Batırel, Ahmet Berk Güneli, Yiğit Baykut.
 
 ## Sonuç: canlı sandbox, 1000 müşteri
 
-Rakamlar 29 Kasım 14:38 (Türkiye saati) itibarıyla, agent'ın hafızasından ve sunucunun durum kaydından alındı; ikisi aynı.
+Rakamlar 29 Kasım 15:16 (Türkiye saati) itibarıyla, agent'ın hafızasından ve sunucunun durum kaydından alındı; ikisi aynı.
 
 | | |
 |---|---|
 | Müşteri | 1000 (999'uyla konuşuldu) |
 | **Sipariş** | **310** (yaklaşık **71.200 dolar**) |
-| Teklif aldı, karar vermedi | 99 |
+| Teklif aldı, karar vermedi | 90 |
 | Konuşuldu, teklif yok | 123 (çoğunun bileti tükenmişti) |
-| Vazgeçti | 468 |
+| Vazgeçti | 477 |
 | Sunucunun denetim kaydı (engellenen temas, kural işareti) | **boş** |
 | Çift sipariş | 0 |
-| Sesli görüşme / gönderilen yazılı mesaj | 997 / yaklaşık 2.190 |
+| Sesli görüşme / gönderilen yazılı mesaj | 997 / yaklaşık 2.330 |
 
 | Bilet | Sipariş | Tutar | Kalan yer |
 |---|---|---|---|

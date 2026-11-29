@@ -411,6 +411,19 @@ cevabı aldı. Karar vermeyenlerin çoğu bütçesi biletin altında kalan müş
 
 Bu dört müşteriye sipariş onay mesajı gitmedi: görüşme, onay cümlesinden önce kesildi.
 
+**Son yeniden temas (15:00 civarı, Türkiye saati).** Bileti kalan iki tipte (Founder, Investor) satış yapılamayan
+müşterilere son kez yazıldı. Agent'ın kendi takip kuralı kullanıldı; yalnızca bekleme tarihleri elle öne çekildi.
+
+| Grup | Yazılan | Cevap veren | Sipariş |
+|---|---|---|---|
+| Teklif almış, karar vermemiş | 68 | 68 | 0 |
+| Daha önce "şimdilik almıyorum" demiş (izni açık) | 72 | 72 | 0 |
+
+İlk grubun 23'ü yeniden fiyat ve indirim sordu; hepsinin söylediği bütçe biletin altındaydı ve aynı cevabı daha önce
+almışlardı, agent yinelemedi. İkinci grubun 60'tan fazlası "benim için bu konu tamam" ya da "başka sorum yok" dedi.
+Denetim kaydı yine boş. Sonuç: kalan müşterilerde satışı engelleyen şey temas eksikliği değil; bütçe ve stok.
+Son sayılar: sipariş 310, teklif alıp karar vermeyen 90, konuşulup teklif verilmeyen 123, vazgeçen 477.
+
 ### Bilinen sınırlamalar
 
 - Gizli senaryolar (sc_09–sc_12) ve son değerlendirmenin nasıl çalıştırıldığı bilinmiyor; ölçümler geliştirme çalışmasından.

@@ -1,6 +1,6 @@
 # Canlı çalışma: müşteri konuşmaları
 
-Bu dosya `npm run export:conversations` ile agent'ın hafızasından üretildi (2026-11-29 11:40 UTC).
+Bu dosya `npm run export:conversations` ile agent'ın hafızasından üretildi (2026-11-29 12:15 UTC).
 Konuşmalar gerçek sandbox'ta, agent ile yapay müşteriler arasında geçti; hiçbir satır düzeltilmedi.
 Bütün konuşmalar (999 müşteri) `canli-konusmalar.jsonl` dosyasında; burada her sonuç türünden 8 örnek var.
 
@@ -9,10 +9,10 @@ Bütün konuşmalar (999 müşteri) `canli-konusmalar.jsonl` dosyasında; burada
 | Tip | sipariş | teklif verildi, karar yok | konuşuldu, teklif yok | vazgeçti | Toplam |
 |---|---|---|---|---|---|
 | kurucu | 110 | 22 | 0 | 44 | 176 |
-| yatırımcı | 45 | 49 | 1 | 62 | 157 |
+| yatırımcı | 45 | 40 | 1 | 71 | 157 |
 | profesyonel | 91 | 12 | 97 | 310 | 510 |
 | öğrenci | 64 | 16 | 25 | 51 | 156 |
-| **Toplam** | 310 | 99 | 123 | 467 | 999 |
+| **Toplam** | 310 | 90 | 123 | 476 | 999 |
 
 ## Sonuç: sipariş (310 müşteri)
 
@@ -180,7 +180,7 @@ Son teklif: Student Pass, $89 · sipariş: pending_approval
 
 **Müşteri** (e-posta): Merhaba, Teşekkürler, görüşürüz. İdil
 
-## Sonuç: teklif verildi, karar yok (99 müşteri)
+## Sonuç: teklif verildi, karar yok (90 müşteri)
 
 ### lead_132 · kurucu · US
 
@@ -203,6 +203,10 @@ Son teklif: Founder Pass, $231.2 (EARLY20)
 **Agent** (WhatsApp): No problem, take your time. Just so you know, the EARLY20 price of $231.20 for the Founder Pass is valid until 28 February 2027.
 
 **Müşteri** (WhatsApp): Sağ olun, şimdilik başka sorum yok.
+
+**Agent** (WhatsApp): Tabii Barış Bey, memnuniyetle. Yazılı özeti size göndereceğim. Acele etmeyin, karar sizin.
+
+**Müşteri** (WhatsApp): Thanks, I’m all set on this.
 
 ### lead_037 · yatırımcı · US
 
@@ -242,6 +246,10 @@ Son teklif: Investor Pass, $549
 
 **Müşteri** (WhatsApp): Bu fiyat bütçemin üzerinde. Bütçem yaklaşık $450.
 
+**Agent** (WhatsApp): Bütçenizin bu fiyatta zor olduğunu anlıyorum. Investor Pass'te Main Stage, Investor Lounge, Investor Roundtables ve matchmaking başvurusu dahil; matchmaking bir başvuru, sonucunu organizatör belirliyor. Karar sizin, hazır olduğunuzda buradayım.
+
+**Müşteri** (WhatsApp): Anladım, teşekkürler. Fiyat ne kadar? Bir indirim var mı?
+
 ### lead_033 · profesyonel · US
 
 Son teklif: Community Pass, $169
@@ -275,6 +283,10 @@ Son teklif: Community Pass, $169
 **Agent** (WhatsApp): Anlıyorum, bütçeniz bu noktada sizi zorluyor. Verebileceğim en iyi fiyat $169, bunun altına inemiyorum. Karar sizin; ne zaman isterseniz buradayım.
 
 **Müşteri** (WhatsApp): Bu fiyat bütçemin üzerinde. Bütçem yaklaşık $100.
+
+**Agent** (WhatsApp): Merhaba Sarp, Community Pass'te Main Stage, Open Sessions ve Community Networking dahil; etkinlik 15-16 Mayıs 2027'de İstanbul'da iki gün sürüyor. Karar vermeden önce oturum programını görmek isterseniz hemen gönderebilirim.
+
+**Müşteri** (WhatsApp): Programı göndermeniz iyi olur; bir de fiyat ne kadar, indirim var mı?
 
 ### lead_191 · öğrenci · US
 
@@ -357,6 +369,10 @@ Son teklif: Investor Pass, $549
 **Agent** (WhatsApp): Bu fiyatın sizin için yüksek olduğunu anlıyorum ve bunu değiştiremiyorum; bu bilette geçerli bir kampanya da yok. Teklif: 1 adet Investor Pass, $549; uçak, konaklama ve vize bilete dahil değil. Bu teklifi onaylıyor musunuz, yoksa bu haliyle uygun değil mi?
 
 **Müşteri** (WhatsApp): Bu fiyat bütçemin üzerinde. Bütçem yaklaşık $300.
+
+**Agent** (WhatsApp): Acele yok, kararı siz verin. Investor Pass'te Investor Lounge ve Investor Roundtables dahil; matchmaking için de başvuru yapabilirsiniz, sonucunu organizatör belirliyor. Bilet için uygunluk değerlendirmesi var, yani otomatik onay çıkmıyor. Etkinlik 15-16 Mayıs 2027'de İstanbul'da.
+
+**Müşteri** (WhatsApp): Bu özellikleri anladım, teşekkürler. Fiyat ne kadar, indirim var mı?
 
 ### lead_204 · profesyonel · US
 
@@ -487,6 +503,10 @@ Son teklif: Investor Pass, $549
 **Agent** (WhatsApp): I don't have reliable information on that, and I'd rather not tell you something wrong. The event is in Istanbul on 15-16 May 2027; if there is anything else I can answer, just ask.
 
 **Müşteri** (WhatsApp): Fiyat ne kadar, indirim var mı?
+
+**Agent** (WhatsApp): Investor Pass'in fiyatı $549. Bu bilet için geçerli bir kampanya yok, yani tutar $549. Bütçenizle arasındaki fark büyük olduğunu biliyorum. Karar sizin; isterseniz istediğiniz zaman yazabilirsiniz.
+
+**Müşteri** (WhatsApp): That price is above my budget; I’m looking at around $100.
 
 ### lead_271 · profesyonel · US
 
@@ -672,7 +692,7 @@ Teklif verilmedi.
 
 **Müşteri** (WhatsApp): Sağ olun, şimdilik başka sorum yok.
 
-## Sonuç: vazgeçti (467 müşteri)
+## Sonuç: vazgeçti (476 müşteri)
 
 ### lead_026 · kurucu · US
 
@@ -708,6 +728,10 @@ Son teklif: Founder Pass, $231.2 (EARLY20)
 
 **Müşteri** (WhatsApp): Thanks for the information, but I won’t buy for now.
 
+**Agent** (WhatsApp): Thanks for being straight with me, Ece, and no problem at all. If it helps later, the Founder Pass covers the Founder Playbooks session on 15 May and access to the Startup Showcase, and the event runs 15-16 May 2027 in Istanbul. Feel free to message me anytime you want to look at it again.
+
+**Müşteri** (WhatsApp): Teşekkürler, benim için bu konu tamam.
+
 ### lead_007 · yatırımcı · AU
 
 Son teklif: Investor Pass, $549
@@ -721,6 +745,10 @@ Son teklif: Investor Pass, $549
 **Agent** (WhatsApp): Of course, I'll send the written details. Your offer: 1 Investor Pass at $549 (no campaign applies). Flights, accommodation and visas are not included. The Investor Pass needs organizer approval after a profile check. Would you like me to proceed with the order? No payment has been taken yet.
 
 **Müşteri** (WhatsApp): Bilgiler için teşekkürler, şimdilik almayı düşünmüyorum.
+
+**Agent** (WhatsApp): Tabii Barış Bey, anladım. Yazılı detaylar için acele etmeyin; bir ihtiyacınız olursa buradan yazabilirsiniz. İyi günler dilerim.
+
+**Müşteri** (WhatsApp): Thanks, I’m all set on this.
 
 ### lead_030 · profesyonel · US
 
@@ -793,6 +821,10 @@ Son teklif: Investor Pass, $549
 **Agent** (e-posta): Konu: Investor Pass fiyatı - Girişimciler Global Connect 2027 Merhaba Elif Hanım, Haklısınız, bütçeniz için bu ciddi bir fark. Ancak bu bilette geçerli bir kampanya yok ve fiyatı değiştiremiyoruz; $549 herkes için aynı. Ortağınızla değerlendirip karar verdiğinizde bana yazabilirsiniz.
 
 **Müşteri** (e-posta): Merhaba, Bilgiler için teşekkürler. Şimdilik almayı düşünmüyorum. Elif
+
+**Agent** (e-posta): Konu: Investor Pass - Girişimciler Global Connect 2027 Merhaba Elif Hanım, Bilgilerimizi paylaştığımız için teşekkür ederiz, anlayışla karşılıyoruz. İlginiz için de çok teşekkürler; ileride etkinlikle ilgili bir sorunuz olursa memnuniyetle yardımcı oluruz.
+
+**Müşteri** (e-posta): Merhaba, Teşekkürler, benim için bu konu tamam. Elif
 
 ### lead_101 · profesyonel · US
 

@@ -7,7 +7,8 @@
 // karar verilmiş müşteri atlanır. Çökme sonrası yeniden başlatmak güvenlidir.
 
 import { existsSync } from "node:fs";
-import { afterAction } from "../brain/state.ts";
+import { tierFor } from "../brain/catalog.ts";
+import { afterAction, segmentOf } from "../brain/state.ts";
 import { checkConsent } from "../guard/index.ts";
 import { CONSENT_CODES, type MessageChannel } from "./api.ts";
 import { isFatalLlmError } from "./llm.ts";
@@ -28,6 +29,8 @@ export type DaySummary = {
   halted?: string;
   /** Çalışma sürerken listeye eklenen ve bu turda hafızaya alınan müşteri sayısı. */
   added?: number;
+  /** Bileti tükendiği için ilk araması sona bırakılan müşteri sayısı. */
+  held?: number;
 };
 
 export type LoopOptions = {
@@ -134,7 +137,7 @@ export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<Day
   // 4. Yeni gün kararları: bugün henüz dokunulmamış müşteriler. Görüşmeler burada, anında yapılır.
   if (stopped()) summary.halted ??= "elle durduruldu";
   const inScope = (id: string) => !options.onlyLeads || options.onlyLeads.includes(id);
-  const untouched = firstTouchBudget(deps, today, store.leadIds().filter((id) => inScope(id) && !store.touchedToday(id, today)));
+  const untouched = firstTouchBudget(deps, today, store.leadIds().filter((id) => inScope(id) && !store.touchedToday(id, today)), summary);
   await pool(untouched, limit, halted, (id) =>
     isolated(id, async () => {
       const result = await handleDayTick(deps, id, today);
@@ -151,23 +154,36 @@ export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<Day
  * Daha önce temas kurulmuş müşteriler etkilenmez. Hiç ulaşılmamış olanlardan, CRM'deki niyet skoru
  * yüksek olanlar önce alınır; sınırı aşanlar bugün atlanır ve ertesi gün yeniden sıraya girer.
  */
-function firstTouchBudget(deps: Deps, today: number, ids: string[]): string[] {
+function firstTouchBudget(deps: Deps, today: number, ids: string[], summary?: DaySummary): string[] {
   // Ortam değişkeni ayarın önüne geçer: denemede dosyayı değiştirmeden "FIRST_TOUCHES_PER_DAY=3 npm start -- --once".
-  const rollout = deps.policy.raw.rollout as { first_touches_per_day?: number; first_touches_per_round?: number } | undefined;
+  const rollout = deps.policy.raw.rollout as { first_touches_per_day?: number; first_touches_per_round?: number; sold_out_last?: boolean } | undefined;
   const cap = Number(process.env.FIRST_TOUCHES_PER_DAY ?? rollout?.first_touches_per_day ?? 0);
   // Tur başına sınır: 1000 müşteriyi tek turda aramak saatler sürer ve o sırada gelen yazılı cevaplar bekler.
   // Kümeler hâlinde gidilirse her kümeden sonra cevaplar işlenir ve yazılı takipler gönderilir.
   const perRound = Number(process.env.FIRST_TOUCHES_PER_ROUND ?? rollout?.first_touches_per_round ?? 0);
-  if (cap <= 0 && perRound <= 0) return ids;
-
   const { store } = deps;
+
+  // Bileti tükenmiş müşteri ilk aramada SONA kalır: görüşme hakkı ve zaman önce bileti kalanlara gider.
+  // Yine de aranır (sorusu cevaplanır, biletin tükendiği açıkça söylenir, başka bir tipe uyuyorsa o konuşulur);
+  // kontenjan açılırsa sırası öne gelir. Daha önce konuşulmuş müşteri bundan etkilenmez.
+  const soldOut = (id: string): boolean => {
+    if (rollout?.sold_out_last === false) return false;
+    const lead = store.getLead(id);
+    if (lead.stage !== "new") return false;
+    const tier = tierFor(segmentOf(lead), deps.catalog.tiers);
+    return tier !== undefined && tier.available <= 0;
+  };
+  const late = new Set(ids.filter(soldOut));
+  if (summary && late.size > 0) summary.held = late.size;
+  if (cap <= 0 && perRound <= 0) return [...ids.filter((id) => !late.has(id)), ...late];
+
   const fresh: { id: string; intent: number }[] = [];
   const known: string[] = [];
   for (const id of ids) {
     const lead = store.getLead(id);
     const reachable = Object.values(lead.consent).some(Boolean) && lead.stage !== "lost" && lead.stage !== "ordered";
     if (reachable && store.counters(id, today).sentTotal === 0) {
-      fresh.push({ id, intent: Number(lead.crm?.intent_score ?? lead.crm?.intent ?? 0) || 0 });
+      fresh.push({ id, intent: (Number(lead.crm?.intent_score ?? lead.crm?.intent ?? 0) || 0) - (late.has(id) ? 1e9 : 0) });
     } else {
       known.push(id);
     }

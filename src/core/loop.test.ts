@@ -644,3 +644,20 @@ describe("tur başına ilk temas sınırı", async () => {
     assert.equal(second, 4);
   });
 });
+
+describe("bileti tükenen müşteri sona kalır", async () => {
+  const api = new FakeApi(PERSONAS, { tiers: SEED_TIERS.map((t) => (t.id === "pass_founder" ? { ...t, available: 0 } : t)), campaigns: SEED_CAMPAIGNS });
+  const store = new Store();
+  const capped = { ...policy, raw: { ...policy.raw, rollout: { ...(policy.raw.rollout as object), first_touches_per_round: 3 } } };
+  const deps: Deps = { api, store, brain: new ScriptedBrain(MEANINGS), policy: capped, totalDays: 21, catalog: { tiers: [], campaigns: [], now: new Date(0) } };
+  const founders = PERSONAS.filter((p) => p.segment === "founder").map((p) => p.id);
+  const summary = await runDay(deps);
+  const firstRound = [...new Set(api.sent.map((m) => m.leadId))];
+
+  test("ilk turda bileti kalanlar aranır; kurucular sıranın sonunda", () => {
+    assert.ok(founders.length > 0);
+    assert.equal(firstRound.length, 3);
+    assert.deepEqual(firstRound.filter((id) => founders.includes(id)), []);
+    assert.equal(summary.held, founders.length);
+  });
+});

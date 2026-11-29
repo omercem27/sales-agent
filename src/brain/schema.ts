@@ -164,9 +164,21 @@ export function asksPrice(text: string): boolean {
 /** "Sorularıma cevap alamıyorum, şimdilik vazgeçiyorum": açık bir "yazmayın" değil, ama satın alma yönünde de değil. */
 const WALKS_AWAY = /\bpass\s+for\s+now\b|not\s+getting\s+answers|şimdilik\s+(?:geçiyorum|vazgeçiyorum|pas\b|kalsın|istemiyorum)|cevap\s+alamıyorum/iu;
 
+/**
+ * "Bu fiyat bütçemin üzerinde": fiyat itirazıdır, olumlu sinyal değil. Model bunu "olumlu, koşulu fiyat" diye
+ * okuyabiliyor; o zaman agent aynı teklifi yineleyip her seferinde "onaylıyor musunuz?" diye soruyor
+ * (29 Kasım canlı çalışması: aynı müşteriye dört kez). "Bütçemin üzerinde değil" bundan etkilenmez.
+ */
+const OVER_BUDGET =
+  /bütçe\S*\s+(?:\S+\s+){0,2}(?:üzerinde|üstünde|aşıyor|yetmi\S*|uymuyor|dışında)(?!\s+değil)|(?:above|over|beyond|outside|exceeds)\s+(?:my|our)\s+budget|(?:can.?t|cannot)\s+afford/iu;
+export function overBudget(text: string): boolean {
+  return OVER_BUDGET.test(text);
+}
+
 export function sanitize(raw: RawUnderstanding, text: string, quote: Quote | undefined): Understanding {
   let purchase = raw.purchase;
   if (WALKS_AWAY.test(text) && purchase !== "explicit_no") purchase = "leaning_no";
+  if (overBudget(text) && purchase !== "explicit_no") purchase = "leaning_no";
   let refersToQuote = raw.refersToQuote;
 
   // Net evet yalnızca belirli bir teklifin kabulüdür. Teklif yoksa en fazla olumlu sinyaldir

@@ -14,7 +14,7 @@ import type { Lead, Quote } from "../types.ts";
 import { NEUTRAL_UNDERSTANDING } from "./brain.ts";
 import { describeKnownFacts, LlmBrain } from "./llm-brain.ts";
 import { loadPolicy } from "./policy.ts";
-import { detectLanguage, emojiOnly, type RawUnderstanding, REQUESTS, sanitize, segmentBasisOf, UnderstandingSchema } from "./schema.ts";
+import { detectLanguage, emojiOnly, overBudget, type RawUnderstanding, REQUESTS, sanitize, segmentBasisOf, UnderstandingSchema } from "./schema.ts";
 import { z } from "zod";
 import { TEMPLATED_ACTIONS } from "./templates.ts";
 
@@ -397,6 +397,21 @@ describe("kelime ağları: fiyat isteği ve vazgeçme (29 Kasım taraması)", as
     const u = sanitize(raw({ purchase: "explicit_yes", refersToQuote: "this_quote", evidence: { purchase: "Evet, almak istiyorum", contact: null, segment: null } }), text, quote);
     assert.equal(u.purchase, "explicit_yes");
     assert.ok(!u.requests.includes("price"));
+  });
+  test('"bu fiyat bütçemin üzerinde" olumlu sinyal sayılmaz: aynı teklif yinelenmez', () => {
+    const quote = { id: "q", leadId: "l", ticketType: "pass_founder", amount: 231.2, currency: "USD", status: "active" } as Quote;
+    for (const text of [
+      "Bu fiyat bütçemin üzerinde. Bütçem yaklaşık $180.",
+      "Anladım, ama bu fiyat bütçemin üzerinde; bütçem yaklaşık $180.",
+      "That price is above my budget. My budget is around $100.",
+      "That’s still above my budget; I’m looking at around $100.",
+    ]) {
+      const u = sanitize(raw({ purchase: "leaning_yes", refersToQuote: "this_quote", conditions: ["price"] }), text, quote);
+      assert.equal(u.purchase, "leaning_no", text);
+    }
+    for (const text of ["Bu fiyat bütçemin üzerinde değil, devam edelim.", "Bu fiyat uygun. Evet, almak istiyorum, devam edelim.", "Bütçem yaklaşık $300, fiyat ne kadar?"]) {
+      assert.equal(overBudget(text), false, text);
+    }
   });
   test('"sorularıma cevap alamıyorum, şimdilik vazgeçiyorum" olumlu sinyal sayılmaz', () => {
     const u = sanitize(raw({ purchase: "no_signal" }), "I am not getting answers to my questions, so I will pass for now. Take care.", undefined);

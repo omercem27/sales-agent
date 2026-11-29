@@ -80,6 +80,8 @@ rollout:
   # gidilir ki her kümeden sonra gelen cevaplar işlensin. FIRST_TOUCHES_PER_ROUND ortam değişkeni bunun önüne geçer;
   # gerçek sandbox'ta (npm start) varsayılan 100'dür.
   first_touches_per_round: 0
+  # Bileti tükenmiş müşterinin ilk araması sona bırakılır: önce bileti kalanlar aranır. Konuşulmuş müşteri etkilenmez.
+  sold_out_last: true
   canary_size: 80                # (henüz kodda yok) her yeni sürüm önce bu kadar müşteride çalışır
   promote_after_rounds: 1        # bir tur sorunsuz geçerse herkese açılır
   halt_if:                       # biri gerçekleşirse gönderim kendiliğinden durur

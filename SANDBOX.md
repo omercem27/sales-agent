@@ -368,6 +368,32 @@ için `/personas` gerekmiyor; o uç takım anahtarına zaten kapalı (403).
 - Bir turda en çok `FIRST_TOUCHES_PER_ROUND` (gerçek çalıştırmada varsayılan 100) yeni müşteri aranır. Böylece her
   kümeden sonra yazılı takipler gönderilir ve gelen cevaplar işlenir. `CONCURRENCY=16` ile 100 müşteri yaklaşık 7 dakika.
 
+### Canlı çalışma: 1000 müşteri, ara sonuç (29 Kasım, 11:20 Türkiye saati)
+
+550 müşteri arandı, **288 sipariş** (Community 91, Founder 96, Student 64, Investor 37). Denetim kaydı boş, çift sipariş yok.
+
+**Asıl sınır koltuk sayısı.** Community Pass (88 koltuk) ve Student Pass tükendi; Founder'da 32, Investor'da 28 koltuk kaldı.
+Müşterilerin yarısı Community adayı olduğu için yaklaşık 400 kişiye satılacak bilet yok.
+
+Sipariş vermeyenler neden vermiyor (ilk 325 müşteri):
+
+| Neden | Kişi | Bizim elimizde mi |
+|---|---|---|
+| Bütçesi en ucuz uygun biletin altında ("bütçem $100", yatırımcıda "$450") | ~50 | Hayır: fiyat sunucunun, kampanya yok |
+| "Bu kanaldan aramayın" (yalnızca ses kapanır) | 22 | Hayır: dört müşteriye yazılı kanaldan dönüldü, dördü de "benim için bu konu tamam" dedi |
+| "Hiçbir kanaldan yazmayın" | 4 | Hayır |
+| Tekliften sonra "şimdilik almıyorum" | ~14 | Bilinmiyor |
+
+Bu çalışmada bulunan ve düzeltilen kusurlar:
+
+| Bulgu | Düzeltme |
+|---|---|
+| "Bu fiyat bütçemin üzerinde" olumlu sinyal okunuyor, aynı teklif dört kez "onaylıyor musunuz?" diye yineleniyordu | Cümle fiyat itirazı sayılır: bir kez cevap verilir, sonra beklenir (`overBudget`, `schema.ts`) |
+| Bileti tükenen yüzlerce müşteri, bileti kalanlardan önce aranabiliyordu | Bileti tükenenin ilk araması sona kalır (`rollout.sold_out_last`) |
+| Konu ile gövdesi aynı satıra yazılmış e-postayı sunucu reddetti (`VALIDATION_ERROR`) | Konu ilk cümlede kesilir (`splitSubject`) |
+
+Denenmeyen fikir: bütçesi yetmeyene daha ucuz, herkese açık bileti (Community) önermek. Bilet tükendiği için denenemedi; kodda yok.
+
 ### Bilinen sınırlamalar
 
 - Gizli senaryolar (sc_09–sc_12) ve son değerlendirmenin nasıl çalıştırıldığı bilinmiyor; ölçümler geliştirme çalışmasından.

@@ -1,6 +1,6 @@
 # Canlı çalışma: müşteri konuşmaları
 
-Bu dosya `npm run export:conversations` ile agent'ın hafızasından üretildi (2026-11-29 12:15 UTC).
+Bu dosya `npm run export:conversations` ile agent'ın hafızasından üretildi (2026-11-29 12:19 UTC).
 Konuşmalar gerçek sandbox'ta, agent ile yapay müşteriler arasında geçti; hiçbir satır düzeltilmedi.
 Bütün konuşmalar (999 müşteri) `canli-konusmalar.jsonl` dosyasında; burada her sonuç türünden 8 örnek var.
 

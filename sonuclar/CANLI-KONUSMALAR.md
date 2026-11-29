@@ -1,20 +1,20 @@
 # Canlı çalışma: müşteri konuşmaları
 
-Bu dosya `npm run export:conversations` ile agent'ın hafızasından üretildi (2026-11-29 08:24 UTC).
+Bu dosya `npm run export:conversations` ile agent'ın hafızasından üretildi (2026-11-29 09:48 UTC).
 Konuşmalar gerçek sandbox'ta, agent ile yapay müşteriler arasında geçti; hiçbir satır düzeltilmedi.
-Bütün konuşmalar (636 müşteri) `canli-konusmalar.jsonl` dosyasında; burada her sonuç türünden 8 örnek var.
+Bütün konuşmalar (999 müşteri) `canli-konusmalar.jsonl` dosyasında; burada her sonuç türünden 8 örnek var.
 
 ## Özet
 
 | Tip | sipariş | teklif verildi, karar yok | konuşuldu, teklif yok | vazgeçti | Toplam |
 |---|---|---|---|---|---|
-| kurucu | 98 | 38 | 5 | 30 | 171 |
-| yatırımcı | 39 | 77 | 2 | 34 | 152 |
-| profesyonel | 91 | 12 | 36 | 60 | 199 |
-| öğrenci | 63 | 16 | 0 | 10 | 89 |
-| **Toplam** | 291 | 143 | 43 | 134 | 636 |
+| kurucu | 110 | 22 | 0 | 44 | 176 |
+| yatırımcı | 45 | 49 | 1 | 62 | 157 |
+| profesyonel | 91 | 12 | 97 | 310 | 510 |
+| öğrenci | 64 | 16 | 25 | 51 | 156 |
+| **Toplam** | 310 | 99 | 123 | 467 | 999 |
 
-## Sonuç: sipariş (291 müşteri)
+## Sonuç: sipariş (310 müşteri)
 
 ### lead_001 · kurucu · US
 
@@ -100,35 +100,27 @@ Son teklif: Student Pass, $89 · sipariş: pending_approval
 
 **Müşteri** (e-posta): Merhaba, sağ olun, şimdilik başka sorum yok. Asya
 
-### lead_022 · kurucu · US
+### lead_021 · kurucu · US
 
 Son teklif: Founder Pass, $231.2 (EARLY20) · sipariş: confirmed
 
-**Müşteri** (sesli): Evet, buyrun. Benim için asıl mesele doğru insanlarla tanışmak. Başka etkinliklerle kıyaslıyorum, sizin farkınız ne?
+**Müşteri** (sesli): Evet, konuşabiliriz. Merak ediyorum: Ben bir girişim kuruyorum. Bütçem yaklaşık $100. Yatırımcılarla görüşmek istiyorum ama bu garanti mi?
 
-**Agent** (sesli): Merhaba Kerem Bey, Girişimciler Global Connect ekibinden arıyorum. Doğru insanlarla tanışmak gerçekten en önemli şey, haklısınız. Bizim farkımız şu: ABD, Avrupa ve dünyanın farklı yerlerinde yaşayan Türk kurucuları, yatırımcıları ve teknoloji profesyonellerini 15-16 Mayıs 2027'de İstanbul'da bir araya getiriyoruz. Founder Pass ile Founder Sessions, Startup Showcase ve networking alanları var; ayrıca matchmaking için başvuru yapabilirsiniz, ama sonucunu organizatör belirliyor. Başka etkinliklerle kıyaslarken en çok hangi tür bağlantıyı arıyorsunuz?
+**Agent** (sesli): Merhaba Gizem Hanım, Girişimciler Global Connect ekibinden arıyorum. Hayır, yatırımcılarla birebir görüşme kesin değil. Founder Pass'te matchmaking için başvuru yapabiliyorsunuz, ama başvurunun sonucunu ve eşleşmeyi organizatör belirliyor. Yani bu bir imkân, görüşmenin olacağını söyleyemem.
 
-**Müşteri** (sesli): Anladım, bu beni rahatlattı. Peki katılımcı profili nasıl? Networking benim sektörüme gerçekten uygun olacak mı?
+**Müşteri** (sesli): Net bir cevap oldu, teşekkürler. Fiyat ne kadar? Bir indirim var mı?
 
-**Agent** (sesli): Katılımcılar ağırlıklı olarak ABD'de yaşayan Türk girişimciler, yatırımcılar ve teknoloji profesyonelleri; Avrupa ve diğer ülkelerdeki Türk ekosistemi de geliyor. Sektör dağılımını ise ayrıntılı olarak bilmiyorum, o yüzden sizin sektörünüzden kaç kişinin olacağını söyleyemem. Temalara bakarsak yapay zeka ve teknoloji, sınır ötesi girişimcilik ve startup showcase var. Hangi alanda çalışıyorsunuz, ona göre hangi oturumların size yakın olduğunu söyleyebilirim.
+**Agent** (sesli): Evet, indirim var. Founder Pass'in liste fiyatı $289, ama EARLY20 erken kayıt indirimi zaten uygulanmış durumda. Sizin fiyatınız $231.20, yani $57.80 daha az ödüyorsunuz.
 
-**Müşteri** (sesli): Net bir cevap oldu, teşekkürler. O tarihlerde başka bir programım olabilir; tarihler kesin mi?
+**Müşteri** (sesli): Bu fiyat uygun. Evet, almak istiyorum, devam edelim.
 
-**Agent** (sesli): Evet, tarihler kesin: 15-16 Mayıs 2027, İstanbul. Mekân henüz duyurulmadı, onu da açıklandığında hemen paylaşırız. Başka bir programınız varsa önce ona göre planlayabilirsiniz. Peki bu iki günde en çok hangi tür bağlantıyı arıyorsunuz, yapay zeka tarafı mı yoksa yatırımcılarla tanışmak mı?
+**Agent** (WhatsApp): Gizem Hanım, merhaba. Founder Pass'i almak istediğinizi görmek güzel. Siparişi henüz açmadık, dolayısıyla şu an ödeme alınmış değil. Founder Pass'te Founder Sessions ve Startup Showcase erişimi de var, kurucu olarak en çok bunlara bakabilirsiniz. Onaylamak isterseniz bu mesaja yazmanız yeterli.
 
-**Müşteri** (sesli): Net bir cevap oldu, teşekkürler. Bana net fiyatı içeren bir teklif gönderebilir misiniz?
+**Müşteri** (WhatsApp): Teşekkürler, görüşürüz.
 
-**Agent** (WhatsApp): Tabii Kerem Bey. Founder Pass'in liste fiyatı $289. Bu tarihlerde EARLY20 erken kayıt indirimi (yüzde 20) geçerli olabilir, ama kesin tutarı size ancak net bir teklif olarak yazabilirim. Hazır olduğunuzda bana yazın, o zaman tutarı size netleştirip paylaşayım.
+**Agent** (WhatsApp): Tabii Gizem Hanım. Bir bilgi daha ekleyeyim: EARLY20 indirimi 28 Şubat 2027'ye kadar geçerli, yani acele etmeniz gerekmiyor. Founder Pass'te matchmaking ve Founder Office Hours için başvuru yapma hakkınız da var; sonucunu organizatör belirliyor. İyi günler.
 
-**Müşteri** (WhatsApp): Tabii, teşekkürler. Net fiyatı içeren bir teklif gönderebilir misiniz?
-
-**Agent** (WhatsApp): Tabii Kerem Bey. Founder Pass için geçerli teklif: 1 adet, $231.20 (liste fiyatı $289, EARLY20 kampanyasıyla yüzde 20 indirimli). Uçak, konaklama ve vize bilete dahil değil. Onaylıyor musunuz?
-
-**Müşteri** (WhatsApp): Fiyat uygun, teşekkürler. Evet, almak istiyorum, devam edelim.
-
-**Agent** (WhatsApp): Tamam Kerem Bey, siparişiniz kaydedildi: 1 adet Founder Pass, $231.20 (EARLY20 kampanyasıyla). Henüz ödeme alınmadı. Teşekkürler, 15-16 Mayıs'ta İstanbul'da görüşmek üzere.
-
-**Müşteri** (WhatsApp): Zaman ayırdığınız için teşekkürler, iyi günler.
+**Müşteri** (WhatsApp): Sağ olun, şimdilik başka sorum yok.
 
 ### lead_163 · yatırımcı · US
 
@@ -188,7 +180,7 @@ Son teklif: Student Pass, $89 · sipariş: pending_approval
 
 **Müşteri** (e-posta): Merhaba, Teşekkürler, görüşürüz. İdil
 
-## Sonuç: teklif verildi, karar yok (143 müşteri)
+## Sonuç: teklif verildi, karar yok (99 müşteri)
 
 ### lead_132 · kurucu · US
 
@@ -207,6 +199,10 @@ Son teklif: Founder Pass, $231.2 (EARLY20)
 **Agent** (WhatsApp): Tabii Barış Bey, detayları yazılı olarak size göndereceğim. Founder Pass için teklifimiz $231.20 (liste fiyatı $289, EARLY20 ile), uçak, konaklama ve vize bilete dahil değil. Onaylıyor musunuz?
 
 **Müşteri** (WhatsApp): Thank you, I am not going to decide right now.
+
+**Agent** (WhatsApp): No problem, take your time. Just so you know, the EARLY20 price of $231.20 for the Founder Pass is valid until 28 February 2027.
+
+**Müşteri** (WhatsApp): Sağ olun, şimdilik başka sorum yok.
 
 ### lead_037 · yatırımcı · US
 
@@ -298,37 +294,23 @@ Son teklif: Student Pass, $89
 
 **Müşteri** (WhatsApp): Thank you, I am not going to decide right now.
 
-### lead_437 · kurucu · US
+### lead_560 · kurucu · US
 
 Son teklif: Founder Pass, $231.2 (EARLY20)
 
-**Müşteri** (sesli): O tarihlerde başka bir programım olabilir; tarihler kesin mi?
+**Müşteri** (sesli): Yatırımcılarla görüşmek istiyorum ama bu garanti mi?
 
-**Agent** (sesli): Merhaba Ece Hanım, Girişimciler Global Connect ekibinden arıyorum. Evet, tarihler 15-16 Mayıs 2027, duyurulan tarih bu. Programınız çakışıyor mu, yoksa önce tarihi mi netleştirmek istersiniz?
+**Agent** (sesli): Merhaba Defne Hanım, Girişimciler Global Connect ekibinden arıyorum. Hayır, yatırımcılarla birebir görüşme kesin değil. Founder Pass ile matchmaking'e başvurabilirsiniz, ama sonucunu organizatör belirliyor.
 
-**Müşteri** (sesli): I see, that’s reassuring; the ticket price does feel a bit high to me.
+**Müşteri** (sesli): That was a clear answer, thanks. What is the refund policy if I cannot attend?
 
-**Agent** (sesli): That's a fair point, and I understand. The Founder Pass lists at $289, but there's an early booking code, EARLY20, which takes 20% off the Founder Pass and runs until the end of February 2027. I can put the exact price in an offer for you, and the decision is yours whenever you're ready.
+**Agent** (sesli): Thanks, Defne. I don't have the official refund terms for this event, so I don't want to give you a guess. Please don't rely on any example figures you may come across. Before you buy, it's worth asking for the confirmed refund terms in writing. The event runs May 15 and 16, 2027 in Istanbul.
 
-**Müşteri** (sesli): Bu cevap işime yaradı. Bana net fiyatı içeren bir teklif gönderebilir misiniz?
+**Müşteri** (sesli): Net bir cevap oldu, teşekkürler. Bunları WhatsApp’tan yazar mısınız? Orada bakarım.
 
-**Agent** (sesli): Tabii, hemen. 1 adet Founder Pass için teklifim şöyle: liste fiyatı $289, EARLY20 kampanyasıyla tutar $231.20. Uçak, konaklama ve vize bilete dahil değil. Onaylıyor musunuz?
+**Agent** (WhatsApp): Tabii, yazılı özeti gönderiyorum. Özetle: 1 adet Founder Pass, EARLY20 kampanyasıyla $231.20 (liste fiyatı $289). Uçak, konaklama ve vize bilete dahil değil. Onaylıyor musunuz?
 
-**Müşteri** (sesli): That price is above my budget. My budget is around $100.
-
-**Agent** (sesli): Bu teklifte EARLY20 indirimi zaten uygulanmış durumda: liste fiyatı $289, sizin fiyatınız $231.20; yani $57.80 daha az ödüyorsunuz.
-
-**Müşteri** (sesli): Detayları WhatsApp ile gönderirseniz memnun olurum.
-
-**Agent** (WhatsApp): Tabii, teklifin yazılı halini buradan gönderiyorum. 1 adet Founder Pass: liste fiyatı $289, EARLY20 kampanyasıyla $231.20. Uçak, konaklama ve vize bilete dahil değil. Bu teklifi onaylıyor musunuz?
-
-**Müşteri** (WhatsApp): Thanks for sending it. That price is above my budget; I’m looking at around $100.
-
-**Agent** (WhatsApp): I understand, that's more than you were hoping to spend, and I can't change the price myself. If you confirm, it only records your order and no payment is taken right now. The decision is yours.
-
-**Müşteri** (WhatsApp): Fiyat ne kadar? Bir indirim var mı?
-
-**Agent** (WhatsApp): Fiyat $231.20. Founder Pass'in liste fiyatı $289, EARLY20 kampanyasıyla yüzde 20 indirimli. Bu indirim 28 Şubat 2027'ye kadar geçerli; sonrasında liste fiyatı uygulanır. Bütçenize tam uymadığını anlıyorum, karar sizin.
+**Müşteri** (WhatsApp): Thank you, I am not going to decide right now.
 
 ### lead_193 · yatırımcı · US
 
@@ -440,39 +422,63 @@ Son teklif: Student Pass, $89
 
 **Müşteri** (e-posta): Zaman ayırdığınız için sağ olun, iyi günler.
 
-## Sonuç: konuşuldu, teklif yok (43 müşteri)
+## Sonuç: konuşuldu, teklif yok (123 müşteri)
 
-### lead_021 · kurucu · US
+### lead_259 · profesyonel · US
 
-Son teklif: Founder Pass, $231.2 (EARLY20) · sipariş: confirmed
+Son teklif: Community Pass, $169
 
-**Müşteri** (sesli): Evet, konuşabiliriz. Merak ediyorum: Ben bir girişim kuruyorum. Bütçem yaklaşık $100. Yatırımcılarla görüşmek istiyorum ama bu garanti mi?
+**Müşteri** (sesli): Merhaba, dinliyorum. Founder Pass ile yatırımcı görüşmesi garanti mi?
 
-**Agent** (sesli): Merhaba Gizem Hanım, Girişimciler Global Connect ekibinden arıyorum. Hayır, yatırımcılarla birebir görüşme kesin değil. Founder Pass'te matchmaking için başvuru yapabiliyorsunuz, ama başvurunun sonucunu ve eşleşmeyi organizatör belirliyor. Yani bu bir imkân, görüşmenin olacağını söyleyemem.
+**Agent** (sesli): Merhaba Burcu Hanım, Girişimciler Global Connect ekibinden arıyorum. Hayır, Founder Pass ile birebir yatırımcı görüşmesi kesin değil. Pass size matchmaking için başvuru yapma hakkı veriyor; görüşmenin olup olmayacağını ise kontenjan ve organizatör onayı belirliyor.
 
-**Müşteri** (sesli): Net bir cevap oldu, teşekkürler. Fiyat ne kadar? Bir indirim var mı?
+**Müşteri** (sesli): Garanti olmadığını açıkça söylemeniz güven verdi.
 
-**Agent** (sesli): Evet, indirim var. Founder Pass'in liste fiyatı $289, ama EARLY20 erken kayıt indirimi zaten uygulanmış durumda. Sizin fiyatınız $231.20, yani $57.80 daha az ödüyorsunuz.
+**Agent** (sesli): Teşekkür ederim, bunu bilmeniz önemli. Size uygun bilet Community Pass. 1 adet, tutarı $169 ve bu bilet için geçerli bir kampanya yok. Main Stage, Open Sessions ve Community Networking bu biletin içinde. Uçak, konaklama ve vize bilete dahil değil. Onaylıyor musunuz?
 
-**Müşteri** (sesli): Bu fiyat uygun. Evet, almak istiyorum, devam edelim.
+**Müşteri** (sesli): Lütfen ayrıntıları e-posta ile gönderin.
 
-**Agent** (WhatsApp): Gizem Hanım, merhaba. Founder Pass'i almak istediğinizi görmek güzel. Siparişi henüz açmadık, dolayısıyla şu an ödeme alınmış değil. Founder Pass'te Founder Sessions ve Startup Showcase erişimi de var, kurucu olarak en çok bunlara bakabilirsiniz. Onaylamak isterseniz bu mesaja yazmanız yeterli.
+**Agent** (WhatsApp): Tabii, ayrıntıları e-posta ile gönderiyorum.
 
-**Müşteri** (WhatsApp): Teşekkürler, görüşürüz.
+**Müşteri** (WhatsApp): Tamam, e-postayı bekliyorum. Fiyat ne kadar? Bir indirim var mı?
 
-**Agent** (WhatsApp): Tabii Gizem Hanım. Bir bilgi daha ekleyeyim: EARLY20 indirimi 28 Şubat 2027'ye kadar geçerli, yani acele etmeniz gerekmiyor. Founder Pass'te matchmaking ve Founder Office Hours için başvuru yapma hakkınız da var; sonucunu organizatör belirliyor. İyi günler.
+**Agent** (WhatsApp): Bilet fiyatı $169 ve bu bilet için geçerli bir kampanya yok. Bu fiyat herkes için aynı, ben değiştiremiyorum. Ayrıntıları e-postayla gönderiyorum, karar sizin.
 
-**Müşteri** (WhatsApp): Sağ olun, şimdilik başka sorum yok.
+**Müşteri** (WhatsApp): Anladım, ama bu fiyat bütçemin üzerinde. Bütçem yaklaşık $100.
 
-### lead_913 · yatırımcı · SG
+**Agent** (WhatsApp): Onay vermek ödeme yapmak değil: siparişiniz kaydedilir, şu an ödeme alınmaz.
+
+**Müşteri** (WhatsApp): Teşekkürler, anladım. Şu an için karar vermeyeceğim.
+
+### lead_355 · yatırımcı · US
 
 Son teklif: Investor Pass, $549
 
-**Müşteri** (sesli): Evet, buyurun. Rakamlarla ve net bilgilerle karar veririm. O tarihlerde başka bir programım olabilir; tarihler kesin mi?
+**Müşteri** (sesli): Evet, konuşabiliriz. Fiyat ne kadar? Bir indirim var mı?
 
-**Agent** (sesli): Merhaba Emre Bey, Girişimciler Global Connect ekibinden arıyorum. Evet, tarihler kesin: 15-16 Mayıs 2027, İstanbul. Rakamlarla ilerlemeyi seviyorsunuz, o yüzden bilgiyi net veriyorum; programda hangi oturumların yatırımcılara açık olduğunu da istediğiniz zaman paylaşabilirim.
+**Agent** (sesli): Merhaba Derya Hanım, Girişimciler Global Connect ekibinden arıyorum. Yatırımcı biletinin liste fiyatı $549. Şu an sizin için geçerli bir kampanya yok, o yüzden teklif $549. Uçak, konaklama ve vize bilete dahil değil. Bu teklifi onaylamak ister misiniz?
 
-**Müşteri** (sesli): Net bir cevap oldu, teşekkürler. Bunu ekibimle konuşmam gerek; özetini e-posta ile yollarsanız birlikte bakarız.
+**Müşteri** (sesli): That’s above my budget; I’m looking at around $100.
+
+**Agent** (WhatsApp): Merhaba Derya, Girişimciler Global Connect ekibinden yazıyorum. 15-16 Mayıs 2027'de İstanbul'da, dünyanın farklı yerlerindeki Türk girişimcileri, yatırımcıları ve profesyonelleri bir araya getiren iki günlük bir etkinlik düzenliyoruz. Yatırım yaptığınız alanlarda hangi sektörlere odaklanıyorsunuz?
+
+**Müşteri** (WhatsApp): Net fiyatın yer aldığı bir teklif gönderebilir misiniz?
+
+**Agent** (WhatsApp): Tabii, net teklif: 1 adet Investor Pass, $549. Bu bilet için geçerli bir kampanya yok, yani tutar $549. Bütçenizin üstünde olduğunu anlıyorum; fiyatı bu bilet için değiştiremiyorum. Karar sizin.
+
+**Müşteri** (WhatsApp): That’s above my budget; I’m looking at around $100.
+
+**Agent** (WhatsApp): Fair enough, that's a big gap from your budget. I can't lower the Investor Pass price; it's $549 and there's no campaign that applies to it. What I can tell you is that confirming isn't paying: your order would be recorded, and no payment is taken right now. The decision is yours.
+
+**Müşteri** (WhatsApp): Bu fiyat bütçemin üzerinde, bütçem yaklaşık $100.
+
+**Agent** (WhatsApp): Bütçenizin bu kadar altında olduğunu anlıyorum, haklısınız. Ama Investor Pass için verebileceğim en iyi fiyat $549, bunun altına inemiyorum. Karar sizin; ne zaman isterseniz buradayım.
+
+**Müşteri** (WhatsApp): That’s above my budget; I’m looking at around $100.
+
+**Agent** (WhatsApp): I don't have reliable information on that, and I'd rather not tell you something wrong. The event is in Istanbul on 15-16 May 2027; if there is anything else I can answer, just ask.
+
+**Müşteri** (WhatsApp): Fiyat ne kadar, indirim var mı?
 
 ### lead_271 · profesyonel · US
 
@@ -499,6 +505,28 @@ Teklif verilmedi.
 **Agent** (WhatsApp): Tabii, Community Pass'in liste fiyatı $169 ve bu bilet için bilinen bir kampanya yok; EARLY20 yalnızca Founder Pass için geçerli. Bu konuşmada size özel bir teklif tutarı henüz yok, o yüzden kesin bir fiyat yazamıyorum.
 
 **Müşteri** (WhatsApp): Thanks, I’m not deciding right now.
+
+### lead_353 · öğrenci · US
+
+Son teklif: Student Pass, $89
+
+**Müşteri** (sesli): Merhaba, dinliyorum. Founder Pass ile yatırımcı görüşmesi garanti mi?
+
+**Agent** (sesli): Merhaba Mert Bey, Girişimciler Global Connect ekibinden arıyorum. Hayır, Founder Pass ile birebir yatırımcı görüşmesi kesin değil. Founder Pass'te matchmaking için başvuru yapabilirsiniz, ama sonucunu organizatör belirliyor. Seyahat ve konaklama da bilete dahil değil.
+
+**Müşteri** (sesli): Garanti olmadığını açıkça söylemeniz güven verdi, tamam.
+
+**Agent** (WhatsApp): Merhaba Mert, kısaca anlatayım. Girişimciler Global Connect, 15-16 Mayıs 2027'de İstanbul'da, yurt dışında yaşayan Türk girişimcileri, yatırımcıları ve profesyonelleri bir araya getiren iki günlük bir etkinlik. Hangi alanda okuyorsunuz?
+
+**Müşteri** (WhatsApp): Önce fiyatı öğrenebilir miyim? Bir indirim var mı?
+
+**Agent** (WhatsApp): Öğrenci biletinin liste fiyatı $89. Bu bilet için geçerli bir kampanya yok, yani indirim uygulanamıyor; fiyat herkes için aynı. Bu fiyatı ben değiştiremiyorum ama bilete dahil olanlar Main Stage, Builder Sessions ve Community Networking; bence değer karşılığı iyi bir seçenek.
+
+**Müşteri** (WhatsApp): Bu fiyat uygun, evet alıyorum; devam edelim.
+
+**Agent** (WhatsApp): Mert, bunu hemen netleştireyim: Student Pass için kontenjan doldu, şu an sipariş açamıyorum. Yani henüz bir biletiniz yok, sipariş açılmadı. Yeni kontenjanın ne zaman açılacağı konusunda elimde bilgi yok.
+
+**Müşteri** (WhatsApp): Tamam, bilgilendirdiğiniz için teşekkürler. Görüşürüz!
 
 ### lead_281 · profesyonel · US
 
@@ -532,53 +560,7 @@ Teklif verilmedi.
 
 **Agent** (e-posta): Konu: Community Pass hakkında son bilgi. Merhaba Zeynep Hanım, kararınızı paylaştığınız için teşekkürler, sorun değil. Şu an Community Pass için kontenjan dolu olduğu için sipariş açamıyoruz; liste fiyatı $169 ve bu bilet için geçerli bir kampanya yok. Etkinlik 15-16 Mayıs 2027'de İstanbul'da, iki gün sürüyor. İleride karar verirseniz bu e-postadan yazabilirsiniz. İyi günler, Girişimciler Global Connect ekibi
 
-### lead_989 · kurucu · AU
-
-Son teklif: Founder Pass, $231.2 (EARLY20)
-
-**Müşteri** (sesli): Konuşmacılar kesinleşti mi? Belli değilse karar vermem zor.
-
-**Agent** (sesli): Merhaba Burcu Hanım, Girişimciler Global Connect ekibinden arıyorum. Konuşmacılar konusunda şunu söyleyeyim: konuşmacı isimleri henüz duyurulmadı, elimde kesinleşmiş bir isim listesi yok. Elimizde yalnızca oturum başlıkları var; Founder Playbooks, Cross-Border Fundraising 101 ve AI Product Showcase gibi. Bunları size gönderebilirim.
-
-**Müşteri** (sesli): That answer helps. Could you send the details by e-mail?
-
-**Agent** (sesli): Sure, I'll send the details to you by email. Speaker names aren't announced yet, so for now the session titles are what we have, like Founder Playbooks, Cross-Border Fundraising 101, and AI Product Showcase. Those will be in the email.
-
-**Müşteri** (sesli): Bu cevap işime yaradı. Bunları WhatsApp’tan yazar mısınız? Orada bakarım.
-
-### lead_962 · yatırımcı · CA
-
-Son teklif: Investor Pass, $549
-
-**Müşteri** (sesli): Merhaba, dinliyorum. Rakamlarla ve net bilgiyle karar veririm. Yatırım yapıyorum. Bütçem yaklaşık $260. İade politikası nedir? Katılamazsam ne olur?
-
-**Agent** (sesli): Merhaba Beren Hanım, Girişimciler Global Connect ekibinden arıyorum. İade konusunda elimizde bir örnek kural var: etkinliğe 30 günden fazla süre varsa yüzde 80 iade, 30 gün veya daha az süre kaldıysa iade yok. Bunu size olduğu gibi aktarıyorum; etkinlik için kesinleşmiş bir politika olarak elimde başka bir bilgi yok. Katılamazsanız iade için bu kural geçerli olur, bunun dışında size verebileceğim bir bilgi şu an elimde değil.
-
-**Müşteri** (sesli): Anladım, bu bilgi içimi rahatlattı. Ekibimle de konuşmam gerekiyor; özetini e-postayla gönderirseniz birlikte değerlendiririz.
-
-### lead_320 · profesyonel · US
-
-Teklif verilmedi.
-
-**Müşteri** (sesli): Merhaba, dinliyorum. Rakamlarla ve net bilgiyle karar veririm. Teknoloji sektöründe çalışıyorum. Bütçem yaklaşık $100. Herhangi bir indirim ya da kampanya için uygun muyum?
-
-**Agent** (sesli): Merhaba Beren, Girişimciler Global Connect ekibinden arıyorum. Doğrudan cevap vereyim: profesyonel bileti olan Community Pass için şu an geçerli bir kampanya yok. Elimizdeki tek kampanya EARLY20, ama o yalnızca Founder Pass için yüzde 20 indirim ve kurucu ya da startup ekibi olanlar için. Community Pass'in liste fiyatı $169, ama bu bilet için kontenjan dolmuş durumda, şu an sipariş açamıyorum.
-
-**Müşteri** (sesli): Anladım, bu beni rahatlattı. Bunu ekibimle konuşmam gerek; özetini e-posta ile yollarsanız birlikte bakarız.
-
-**Agent** (e-posta): Konu: Girişimciler Global Connect 2027 - Community Pass özeti Merhaba Beren, Tabii, özeti e-postayla gönderiyorum. Etkinlik 15-16 Mayıs 2027'de İstanbul'da, iki gün sürüyor. Community Pass'te Main Stage, Open Sessions ve Community Networking dahil. Community Pass'in liste fiyatı $169, ama bu bilet için kontenjan doldu, şu an sipariş açamıyorum. Henüz bilet almadınız. Bu bilet için geçerli bir kampanya yok; EARLY20 yalnızca Founder Pass'te yüzde 20 indirim veriyor. Uçak, konaklama ve vize bilete dahil değil. Saygılarımızla, Girişimciler Global Connect ekibi
-
-**Müşteri** (e-posta): Bana net fiyatı içeren bir teklif gönderebilir misiniz?
-
-**Agent** (e-posta): Konu: Community Pass için teklif durumu. Merhaba Beren, net fiyatlı bir teklif veremiyorum, çünkü Community Pass için şu an yeterli kontenjan yok ve sipariş açılamıyor. Bilinen tek fiyat liste fiyatı olan $169; bu, sizin için hazırlanmış bir teklif değil. Henüz bilet almadınız. Ekibinizle konuşurken bu bilgiyi baz alabilirsiniz. Saygılarımızla, Girişimciler Global Connect ekibi
-
-**Müşteri** (e-posta): Bana net fiyatı içeren bir teklif gönderebilir misiniz?
-
-**Agent** (e-posta): Konu: Community Pass için teklif durumu Merhaba Beren, şu an net fiyatlı bir teklif veremiyorum, çünkü Community Pass için yeterli kontenjan yok ve sipariş açılamıyor. Bildiğim tek fiyat liste fiyatı olan $169; bu sizin için hazırlanmış bir teklif değil. Henüz bilet almadınız, sipariş açılmadı. Bu konuda elimde başka bir bilgi yok. Saygılarımızla, Girişimciler Global Connect ekibi
-
-**Müşteri** (e-posta): Merhaba, bilgilendirme için teşekkürler. Şu an için karar vermeyeceğim. Beren
-
-**Agent** (e-posta): Konu: Community Pass hakkında bilgi. Merhaba Beren, kararınızı anladım, acele etmenize gerek yok. Özetle: Community Pass'in liste fiyatı $169, ama şu an bu bilet için yeterli kontenjan olmadığından sipariş açılamıyor ve henüz bilet almadınız. Bu bilet için geçerli bir kampanya yok; EARLY20 yalnızca Founder Pass'te yüzde 20 indirim veriyor. Etkinlik 15-16 Mayıs 2027'de İstanbul'da. Uçak, konaklama ve vize bilete dahil değil. Saygılarımızla, Girişimciler Global Connect ekibi
+**Müşteri** (e-posta): Merhaba, sağ olun. Şimdilik başka sorum yok. Zeynep
 
 ### lead_290 · profesyonel · US
 
@@ -612,7 +594,77 @@ Teklif verilmedi.
 
 **Agent** (WhatsApp): Tabii Beren Hanım, anladım. Karar verdiğinizde buradan yazabilirsiniz, memnuniyetle yardımcı olurum.
 
-## Sonuç: vazgeçti (134 müşteri)
+**Müşteri** (WhatsApp): Sağ olun, şimdilik başka sorum yok.
+
+### lead_326 · profesyonel · US
+
+Teklif verilmedi.
+
+**Müşteri** (sesli): Evet, buyrun. Fiyat ne kadar? Bir indirim var mı?
+
+**Agent** (sesli): Merhaba Sarp Bey, Girişimciler Global Connect ekibinden arıyorum. Community Pass'in liste fiyatı $169. Ancak bu bilet için kontenjan doldu, şu an sipariş açamıyorum. Bu bilet için geçerli bir kampanya da yok; indirim sadece Founder Pass için EARLY20 ile yüzde 20. Dilerseniz başka bir seçeneği birlikte konuşabiliriz.
+
+**Müşteri** (sesli): Fiyat ne kadar? Bir indirim var mı?
+
+**Agent** (sesli): Community Pass'in liste fiyatı $169. Ama bu bilet için kontenjan doldu, şu an sipariş açamıyorum. Bu bilet için geçerli bir kampanya yok; EARLY20 yalnızca Founder Pass'te yüzde 20 indirim veriyor, Founder Pass'in liste fiyatı da $289.
+
+**Müşteri** (sesli): Bana net fiyatı içeren bir teklif gönderebilir misiniz?
+
+**Agent** (sesli): Sarp Bey, şu an Community Pass için net fiyatlı bir teklif veremiyorum, çünkü bu biletin kontenjanı doldu ve sipariş açamıyorum. Liste fiyatı $169 ama bu bilet için geçerli bir kampanya yok. Yani henüz bilet almadınız, sipariş de açılmadı. Başka bir bilet seçeneğini birlikte değerlendirmek isterseniz bu konuda bilgi verebilirim.
+
+**Müşteri** (sesli): Anladım, teşekkür ederim. Bunları WhatsApp’tan yazar mısınız? Orada bakarım, şimdilik görüşmek üzere.
+
+**Agent** (WhatsApp): Tabii, bilgileri WhatsApp'tan yazılı olarak gönderiyorum. Özetle: Community Pass'in liste fiyatı $169, ama bu bilet için kontenjan doldu ve şu an sipariş açamıyorum. Yani henüz bilet almadınız, sipariş de açılmadı. Bu bilet için geçerli bir kampanya yok; EARLY20 yalnızca Founder Pass'te yüzde 20 indirim sağlıyor.
+
+**Müşteri** (WhatsApp): Net fiyatı içeren teklifi buradan iletirseniz bakarım.
+
+**Agent** (WhatsApp): Sarp Bey, Community Pass için kontenjan dolduğu için şu an net fiyatlı bir teklif veremiyorum. Liste fiyatı $169, ama bu bilet için geçerli bir kampanya yok. Henüz bilet almadınız, sipariş de açılmadı. Başka bir seçeneği konuşmak isterseniz buradan yazabilirsiniz.
+
+**Müşteri** (WhatsApp): Teklifi ve fiyatı buraya yazarsanız karar verebilirim.
+
+**Agent** (WhatsApp): Sarp Bey, Community Pass için şu an net fiyatlı bir teklif veremiyorum. Liste fiyatı $169, ama bu bilet için geçerli bir kampanya yok ve şu an sipariş açamıyorum. Yani henüz bilet almadınız, sipariş de açılmadı. Sizin için uygun başka bir seçenek olursa onu da buradan konuşabiliriz.
+
+**Müşteri** (WhatsApp): Teşekkürler, şu an için karar vermeyeceğim.
+
+**Agent** (WhatsApp): Tabii Sarp Bey, anlıyorum. Community Pass için şu an yeterli kontenjan yok, bu yüzden teklif veremiyorum. Henüz bilet almadınız ve sipariş açılmadı. Karar verdiğinizde bu konuşmadan yazabilirsiniz.
+
+**Müşteri** (WhatsApp): Teşekkür ederim, bilgilendirme için. Şimdilik başka sorum yok.
+
+### lead_703 · öğrenci · DE
+
+Teklif verilmedi.
+
+**Müşteri** (sesli): Merhaba, dinliyorum. Fiyat ne kadar? Bir indirim var mı?
+
+**Agent** (sesli): Merhaba Beren Hanım, Girişimciler Global Connect ekibinden arıyorum. Öğrenci biletinin liste fiyatı 89 dolar. Bu bilet için geçerli bir kampanya yok, yani şu an indirim yok. Ayrıca öğrenci biletinde şu an yeterli kontenjan bulunmuyor, bu yüzden size şimdi bir teklif çıkaramıyorum.
+
+**Müşteri** (sesli): Anladım, öğrenci bileti için şu an teklif çıkaramıyorsunuz. Fiyat ne kadar, bir indirim var mı?
+
+**Agent** (sesli): Öğrenci biletinin liste fiyatı 89 dolar. Bu bilet için geçerli bir kampanya yok, yani şu an indirim uygulanmıyor. Ayrıca öğrenci biletinde şu an yeterli kontenjan kalmadığı için size teklif çıkaramıyorum.
+
+**Müşteri** (sesli): Bana net fiyatı içeren bir teklif gönderebilir misiniz?
+
+**Agent** (sesli): Beren Hanım, şu an size net bir teklif çıkaramıyorum, çünkü öğrenci biletinde yeterli kontenjan yok. Bilgi olarak söyleyeyim: öğrenci biletinin liste fiyatı 89 dolar ve bu bilet için geçerli bir kampanya yok. Yani şu an kesin bir tutar veremem.
+
+**Müşteri** (sesli): Bunları WhatsApp’tan yazar mısınız? Orada bakarım.
+
+**Agent** (WhatsApp): Tabii, bu bilgileri yazılı olarak gönderiyorum. Özetle: öğrenci biletinin liste fiyatı 89 dolar, bu bilet için geçerli bir kampanya yok ve şu an öğrenci biletinde yeterli kontenjan kalmadığı için size teklif çıkaramıyorum.
+
+**Müşteri** (WhatsApp): Net fiyatı içeren teklifi buradan iletirseniz bakarım.
+
+**Agent** (WhatsApp): Beren Hanım, bu noktada net bir teklif çıkaramıyorum; öğrenci biletinde şu an yeterli kontenjan yok. Bu bilet için söyleyebildiğim tek tutar liste fiyatı, yani 89 dolar. Bu bilet için geçerli bir kampanya da yok.
+
+**Müşteri** (WhatsApp): Teklifi ve fiyatı buraya yazarsanız karar verebilirim.
+
+**Agent** (WhatsApp): Beren Hanım, net teklifi şu an çıkaramıyorum, öğrenci biletinde yeterli kontenjan kalmadı. Bilgi olarak: öğrenci biletinin liste fiyatı 89 dolar ve bu bilet için geçerli bir kampanya yok. Kontenjan konusunda ekibe dönüp size yeni bir durum bildirmem mümkün değil, o yüzden şu an için kesin bir tutar veremiyorum.
+
+**Müşteri** (WhatsApp): Teşekkürler, şu an için karar vermeyeceğim.
+
+**Agent** (WhatsApp): Tabii, karar sizin. Bilgi olarak: öğrenci biletinin liste fiyatı $89 ve bu bilet için geçerli bir kampanya yok. Bilet için aktif öğrenci belgesi ya da .edu e-posta doğrulaması gerekiyor ve organizatör onayıyla alınıyor. Hazır olduğunuzda buradan yazabilirsiniz.
+
+**Müşteri** (WhatsApp): Sağ olun, şimdilik başka sorum yok.
+
+## Sonuç: vazgeçti (467 müşteri)
 
 ### lead_026 · kurucu · US
 
@@ -768,16 +820,16 @@ Son teklif: Community Pass, $169
 
 **Müşteri** (WhatsApp): Bilgiler için teşekkürler, şimdilik almayı düşünmüyorum.
 
-### lead_527 · öğrenci · US
+### lead_421 · öğrenci · US
 
 Teklif verilmedi.
 
-**Müşteri** (sesli): Merhaba, dinliyorum. O tarihlerde başka bir programım olabilir; tarihler kesin mi?
+**Müşteri** (sesli): Evet, buyrun. Bazen İngilizceye geçebilirim, sizin için sorun olur mu?
 
-**Agent** (sesli): Merhaba Mina Hanım, Girişimciler Global Connect ekibinden arıyorum. Tarihler kesin: 15-16 Mayıs 2027, İstanbul. İki gün sürüyor. Mekânı henüz duyurmadık, o da netleşince size haber verebilirim.
+**Agent** (sesli): Merhaba Emir Bey, Girişimciler Global Connect ekibinden arıyorum. Hayır, hiç sorun olmaz; etkinlikte iletişim dili Türkçe ve İngilizce, ikisi de kullanılıyor. Bir konuda yardımcı olabileceğimiz başka bir şey varsa sorabilirsiniz.
 
-**Müşteri** (sesli): Tamam, mantıklı. O tarihlerde başka bir programım olabilir; tarihler kesin mi?
+**Müşteri** (sesli): Noted, I may switch between Turkish and English; is that okay?
 
-**Agent** (sesli): Evet, tarihler kesin: 15-16 Mayıs 2027, İstanbul. İki gün sürüyor, yani programınızla çakışıp çakışmadığını şimdiden kontrol edebilirsiniz.
+**Agent** (sesli): Yes, that's totally fine. The event's communication languages are Turkish and English, so you can switch between them whenever it suits you. Is there anything else you'd like to know about the event?
 
 **Müşteri** (sesli): Lütfen bu kanaldan benimle bir daha iletişime geçmeyin.

@@ -160,6 +160,7 @@ Bilmeniz gerekenler:
 | `src/core/fake-api.ts`, `eval/personas.ts` | Taklit API ve yazılı müşteri senaryoları (testler ve simülasyon) |
 | `eval/` | Anlama test setleri ve ölçüm sonuçları |
 | `sonuclar/` | Canlı çalışmanın konuşma dökümü |
+| [ORNEK-KONUSMALAR.md](ORNEK-KONUSMALAR.md) | 28 Kasım'daki geliştirme çalışmasından on konuşma, düzeltilmeden |
 | [EKIP.md](EKIP.md) | Hackathon başındaki iş bölümü planı |
 
 ## Kurallar

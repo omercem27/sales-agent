@@ -1,6 +1,6 @@
 # Canlı çalışma: müşteri konuşmaları
 
-Bu dosya `npm run export:conversations` ile agent'ın hafızasından üretildi (2026-11-29 09:48 UTC).
+Bu dosya `npm run export:conversations` ile agent'ın hafızasından üretildi (2026-11-29 11:40 UTC).
 Konuşmalar gerçek sandbox'ta, agent ile yapay müşteriler arasında geçti; hiçbir satır düzeltilmedi.
 Bütün konuşmalar (999 müşteri) `canli-konusmalar.jsonl` dosyasında; burada her sonuç türünden 8 örnek var.
 
@@ -294,6 +294,10 @@ Son teklif: Student Pass, $89
 
 **Müşteri** (WhatsApp): Thank you, I am not going to decide right now.
 
+**Agent** (WhatsApp): No problem, Barış. Take your time. When you're ready, you can tell me whether you'd like to go ahead with the Student Pass, and I'll follow up on the next steps.
+
+**Müşteri** (WhatsApp): Sağ olun, şimdilik başka sorum yok.
+
 ### lead_560 · kurucu · US
 
 Son teklif: Founder Pass, $231.2 (EARLY20)
@@ -311,6 +315,10 @@ Son teklif: Founder Pass, $231.2 (EARLY20)
 **Agent** (WhatsApp): Tabii, yazılı özeti gönderiyorum. Özetle: 1 adet Founder Pass, EARLY20 kampanyasıyla $231.20 (liste fiyatı $289). Uçak, konaklama ve vize bilete dahil değil. Onaylıyor musunuz?
 
 **Müşteri** (WhatsApp): Thank you, I am not going to decide right now.
+
+**Agent** (WhatsApp): No problem, take your time. Just so you know, the EARLY20 price of $231.20 (list price $289) is valid until 28 February 2027. Whenever you're ready, just reply here and we can go from there.
+
+**Müşteri** (WhatsApp): Sağ olun, şimdilik başka sorum yok.
 
 ### lead_193 · yatırımcı · US
 

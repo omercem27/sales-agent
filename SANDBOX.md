@@ -358,6 +358,16 @@ açıldı. Kredi yüklenmeden agent çalışmaz.
 | Sipariş `pending_approval` | Müşteriye "onaylandı" denmez; organizatör onayının beklendiği söylenir |
 | Tanımadığımız bir ret | Tahmin yürütülmez; müşteri incelenmek üzere işaretlenir |
 
+### Çalışmada artık 1000 müşteri var (29 Kasım, 10:30 Türkiye saati)
+
+Sunucu çalışma sürerken değişti: `GET /leads` 25 yerine **1000 müşteri** veriyor (kişilik başına bir kayıt). Listeyi görmek
+için `/personas` gerekmiyor; o uç takım anahtarına zaten kapalı (403).
+
+- Agent müşteri listesini artık **her turda** okuyor; sonradan eklenen müşteriler bir sonraki turda hafızaya alınır.
+  (Eskiden yalnızca ilk açılışta okunuyordu: liste 25'ten 1000'e çıktığında agent yeni 975 kişiyi görmedi.)
+- Bir turda en çok `FIRST_TOUCHES_PER_ROUND` (gerçek çalıştırmada varsayılan 100) yeni müşteri aranır. Böylece her
+  kümeden sonra yazılı takipler gönderilir ve gelen cevaplar işlenir. `CONCURRENCY=16` ile 100 müşteri yaklaşık 7 dakika.
+
 ### Bilinen sınırlamalar
 
 - Gizli senaryolar (sc_09–sc_12) ve son değerlendirmenin nasıl çalıştırıldığı bilinmiyor; ölçümler geliştirme çalışmasından.

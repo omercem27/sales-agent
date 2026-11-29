@@ -76,6 +76,10 @@ rollout:
   # 1000 müşteride herkese aynı gün ulaşmak hem bir saate sığmayabilir hem de kötü bir ilk mesajın
   # zararını büyütür (vazgeçen müşteriye bir daha ulaşılamaz). Niyet skoru yüksek olanlar önce gelir.
   first_touches_per_day: 0
+  # Bir TURDA en çok kaç müşteriyle ilk kez temas kurulur; 0 = sınır yok. 1000 müşteride kümeler hâlinde
+  # gidilir ki her kümeden sonra gelen cevaplar işlensin. FIRST_TOUCHES_PER_ROUND ortam değişkeni bunun önüne geçer;
+  # gerçek sandbox'ta (npm start) varsayılan 100'dür.
+  first_touches_per_round: 0
   canary_size: 80                # (henüz kodda yok) her yeni sürüm önce bu kadar müşteride çalışır
   promote_after_rounds: 1        # bir tur sorunsuz geçerse herkese açılır
   halt_if:                       # biri gerçekleşirse gönderim kendiliğinden durur

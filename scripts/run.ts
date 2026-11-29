@@ -14,6 +14,7 @@
 //
 // .env: HACKATHON_API_URL, HACKATHON_API_KEY ve bir model anahtarı (ANTHROPIC_API_KEY ya da
 // OPENAI_API_KEY + OPENAI_MODEL). İsteğe bağlı: POLL_SECONDS (60), CONCURRENCY (8),
+// FIRST_TOUCHES_PER_ROUND (bir turda ilk kez aranacak en çok müşteri; 0 = sınırsız),
 // HACKATHON_STARTED_AT (yarışmanın başladığı an, ISO biçiminde; verilmezse ilk çalıştırma anı).
 
 import { existsSync, mkdirSync, renameSync } from "node:fs";
@@ -38,6 +39,9 @@ if (missing.length > 0) {
   console.error(`.env içinde eksik: ${missing.join(", ")}. Örnek için .env.example dosyasına bakın.`);
   process.exit(1);
 }
+
+// 1000 müşteri tek turda aranmaz: kümeler hâlinde gidilir, her kümeden sonra gelen cevaplar işlenir.
+process.env.FIRST_TOUCHES_PER_ROUND ??= "100";
 
 const once = process.argv.includes("--once");
 const pollSeconds = Number(process.env.POLL_SECONDS ?? 60);
@@ -144,6 +148,7 @@ for (;;) {
       `${new Date().toISOString().slice(11, 19)} gün ${summary.day}: ${summary.events} olay, ${summary.calls} görüşme, ${summary.sent} mesaj gönderildi, ` +
         `${summary.cancelled} iptal, ${summary.failed} başarısız` +
         (remaining ? ` · kalan kota ${remaining}` : "") +
+        (summary.added ? ` · ${summary.added} YENİ MÜŞTERİ listeye eklendi` : "") +
         (summary.halted ? ` · DURDU: ${summary.halted}` : ""),
     );
     for (const error of summary.errors) console.log(`  hata: ${error}`);

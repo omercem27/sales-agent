@@ -26,6 +26,8 @@ export type DaySummary = {
   errors: string[];
   /** Gönderim durdurulduysa nedeni. */
   halted?: string;
+  /** Çalışma sürerken listeye eklenen ve bu turda hafızaya alınan müşteri sayısı. */
+  added?: number;
 };
 
 export type LoopOptions = {
@@ -74,13 +76,27 @@ export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<Day
   // Fiyat, kampanya ve kontenjan her gün sunucudan yenilenir: doğruluk kaynağı odur.
   await refreshCatalog(deps);
 
-  if (store.getMeta("seeded") !== "1") {
+  // Müşteri listesi her turda okunur: çalışma sürerken listeye eklenen müşteriler de alınır (sunucu 25 müşteriyle
+  // başlayıp sonradan 1000'e çıkabildi). Hafızada olan müşteriye dokunulmaz, yalnızca yeni gelenler eklenir.
+  const seededBefore = store.getMeta("seeded") === "1";
+  let seeds: Awaited<ReturnType<typeof api.listLeads>> = [];
+  try {
+    seeds = await api.listLeads();
+  } catch (error) {
+    // Liste bu tur okunamadıysa eldeki müşterilerle devam edilir; ilk açılışta ise liste şarttır.
+    if (!seededBefore) throw error;
+    summary.errors.push(`müşteri listesi okunamadı: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const known = new Set(store.leadIds());
+  const fresh = seeds.filter((seed) => !known.has(seed.id));
+  if (fresh.length > 0) {
     // CRM'de "booked" görünen müşterinin sunucuda siparişi olmayabilir (açık senaryo sc_07'nin müşterisi böyle):
     // siparişi yoksa satış bitmemiştir, müşteri sıcak bir aday olarak ele alınır.
     const ordered = new Set(await api.orderedLeadIds());
-    for (const seed of await api.listLeads()) store.addSeed(seed, ordered.has(seed.id));
-    store.setMeta("seeded", "1");
+    for (const seed of fresh) store.addSeed(seed, ordered.has(seed.id));
+    if (seededBefore) summary.added = fresh.length;
   }
+  store.setMeta("seeded", "1");
 
   // 1. Yeni olaylar. Tekrar gelen olay kaydedilmez.
   const { events, cursor } = await api.pollEvents(store.getMeta("cursor"));
@@ -137,8 +153,12 @@ export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<Day
  */
 function firstTouchBudget(deps: Deps, today: number, ids: string[]): string[] {
   // Ortam değişkeni ayarın önüne geçer: denemede dosyayı değiştirmeden "FIRST_TOUCHES_PER_DAY=3 npm start -- --once".
-  const cap = Number(process.env.FIRST_TOUCHES_PER_DAY ?? (deps.policy.raw.rollout as { first_touches_per_day?: number } | undefined)?.first_touches_per_day ?? 0);
-  if (cap <= 0) return ids;
+  const rollout = deps.policy.raw.rollout as { first_touches_per_day?: number; first_touches_per_round?: number } | undefined;
+  const cap = Number(process.env.FIRST_TOUCHES_PER_DAY ?? rollout?.first_touches_per_day ?? 0);
+  // Tur başına sınır: 1000 müşteriyi tek turda aramak saatler sürer ve o sırada gelen yazılı cevaplar bekler.
+  // Kümeler hâlinde gidilirse her kümeden sonra cevaplar işlenir ve yazılı takipler gönderilir.
+  const perRound = Number(process.env.FIRST_TOUCHES_PER_ROUND ?? rollout?.first_touches_per_round ?? 0);
+  if (cap <= 0 && perRound <= 0) return ids;
 
   const { store } = deps;
   const fresh: { id: string; intent: number }[] = [];
@@ -152,7 +172,7 @@ function firstTouchBudget(deps: Deps, today: number, ids: string[]): string[] {
       known.push(id);
     }
   }
-  const room = Math.max(0, cap - store.firstTouchesOn(today));
+  const room = Math.min(cap > 0 ? Math.max(0, cap - store.firstTouchesOn(today)) : Infinity, perRound > 0 ? perRound : Infinity);
   fresh.sort((a, b) => b.intent - a.intent);
   return [...known, ...fresh.slice(0, room).map((f) => f.id)];
 }

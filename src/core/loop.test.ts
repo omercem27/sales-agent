@@ -609,3 +609,38 @@ describe("ülkeye özel kampanya: yaşadığı ülke bilinmeyen kurucu", () => {
     assert.deepEqual(quoteOf(api, "now").map((q) => [q.campaignCode, q.amount]), [["EARLY20", 231.2]]);
   });
 });
+
+describe("müşteri listesi çalışma sürerken büyürse", async () => {
+  const { api, store, deps } = setup(PERSONAS.slice(0, 2));
+  await runDay(deps);
+  const before = store.leadIds().length;
+  const late = PERSONAS[2];
+  (api as unknown as { personas: Map<string, Persona> }).personas.set(late.id, late);
+  const summary = await runDay(deps);
+
+  test("yeni müşteri sonraki turda hafızaya alınır, eskilere dokunulmaz", () => {
+    assert.equal(before, 2);
+    assert.equal(summary.added, 1);
+    assert.deepEqual(store.leadIds().sort(), PERSONAS.slice(0, 3).map((p) => p.id).sort());
+  });
+
+  test("hiçbir kural ihlal edilmedi", () => {
+    assert.deepEqual(api.violations, []);
+  });
+});
+
+describe("tur başına ilk temas sınırı", async () => {
+  const { api, deps } = setup();
+  // Ortam değişkeni yerine kural dosyasındaki ayar: testler aynı süreçte yan yana çalışır.
+  deps.policy = { ...policy, raw: { ...policy.raw, rollout: { ...(policy.raw.rollout as object), first_touches_per_round: 2 } } };
+  const contacted = () => new Set(api.sent.map((m) => m.leadId)).size;
+  await runDay(deps);
+  const first = contacted();
+  await runDay(deps);
+  const second = contacted();
+
+  test("bir turda en çok o kadar yeni müşteriye gidilir; sıradakiler aynı gün sonraki turda", () => {
+    assert.equal(first, 2);
+    assert.equal(second, 4);
+  });
+});

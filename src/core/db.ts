@@ -325,6 +325,22 @@ export class Store {
       .run(order.id, order.leadId, order.quoteId, order.holdId, order.state, order.day, order.evidence);
   }
 
+  /**
+   * Siparişi kaydedilmiş ama müşteri kaydı "sipariş verdi" olarak güncellenmemiş müşterileri onarır.
+   * Süreç, sipariş yazıldıktan sonra ve müşteri kaydı yazılmadan önce kesilirse (elle kapatma, çökme) oluşur.
+   * Onarılmazsa agent bilet almış müşteriye yeniden satış yapmaya çalışır. Onarılan müşterileri döndürür.
+   */
+  reconcileOrders(): string[] {
+    const rows = this.db
+      .prepare("SELECT o.lead_id AS leadId, o.id AS orderId, o.quote_id AS quoteId FROM orders o JOIN leads l ON l.id = o.lead_id WHERE l.stage != 'ordered'")
+      .all() as { leadId: string; orderId: string; quoteId: string }[];
+    for (const row of rows) {
+      const lead = this.getLead(row.leadId);
+      this.saveLead({ ...lead, stage: "ordered", orderId: lead.orderId ?? row.orderId, activeQuoteId: lead.activeQuoteId ?? row.quoteId, engaged: true, readiness: "high" });
+    }
+    return rows.map((row) => row.leadId);
+  }
+
   /** Mesaj dışı bir olayı ilk kez görüyorsak `true` döner; tekrar gelen olay işlenmez. */
   firstTime(eventId: string): boolean {
     return this.db.prepare("INSERT OR IGNORE INTO events_seen (key) VALUES (?)").run(eventId).changes > 0;

@@ -394,6 +394,23 @@ Bu çalışmada bulunan ve düzeltilen kusurlar:
 
 Denenmeyen fikir: bütçesi yetmeyene daha ucuz, herkese açık bileti (Community) önermek. Bilet tükendiği için denenemedi; kodda yok.
 
+### Canlı çalışma: son durum (29 Kasım, 14:38 Türkiye saati)
+
+1000 müşterinin 999'uyla konuşuldu: **310 sipariş, 71.212 dolar** (Founder 110, Community 91, Student 64, Investor 45).
+Teklif alıp karar vermeyen 99, konuşulup teklif verilmeyen 123, vazgeçen 468. Sunucunun durum kaydı aynı sayıları
+veriyor (`booked` 310); denetim kaydı boş, çift sipariş yok. Kalan yer: Founder 18, Investor 20; diğer ikisi tükendi.
+
+Arama turu bittikten sonra satış neredeyse durdu: 12. "günde" giden 11 takip mesajının 11'i "şimdilik başka sorum yok"
+cevabı aldı. Karar vermeyenlerin çoğu bütçesi biletin altında kalan müşteriler.
+
+Çalışmanın ikinci yarısında bulunan kusur ve düzeltmesi:
+
+| Bulgu | Düzeltme |
+|---|---|
+| Agent tur ortasında elle kapatıldı. 15 müşterinin görüşmesi yarıda kaldı; dördünün siparişi sunucuda ve hafızada açılmış ama müşteri kaydı "aranmadı" olarak kalmıştı. Agent bu dört müşteriyi yeniden arayıp bilet satmaya çalışacaktı | Kayıtlar önce elle düzeltildi. Sonra koda eklendi: her turun başında siparişi olup kaydı güncellenmemiş müşteri onarılır (`Store.reconcileOrders`, testi `loop.test.ts` içinde). Yarıda kalan diğer 11 müşteri iki "gün" sonra yazılı kanaldan yeniden ele alındı; üçü sipariş verdi |
+
+Bu dört müşteriye sipariş onay mesajı gitmedi: görüşme, onay cümlesinden önce kesildi.
+
 ### Bilinen sınırlamalar
 
 - Gizli senaryolar (sc_09–sc_12) ve son değerlendirmenin nasıl çalıştırıldığı bilinmiyor; ölçümler geliştirme çalışmasından.

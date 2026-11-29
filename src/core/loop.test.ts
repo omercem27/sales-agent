@@ -661,3 +661,25 @@ describe("bileti tükenen müşteri sona kalır", async () => {
     assert.equal(summary.held, founders.length);
   });
 });
+
+describe("yarıda kesilen turdan kalan sipariş", async () => {
+  const { api, store, deps } = setup(PERSONAS.slice(0, 2));
+  for (const seed of await api.listLeads()) store.addSeed(seed, false);
+  const [buyer, other] = store.leadIds();
+  // Süreç, sipariş yazıldıktan sonra ve müşteri kaydı güncellenmeden önce kesilmiş gibi.
+  store.saveOrder({ id: "order_yarim", leadId: buyer, quoteId: "quote_yarim", holdId: "hold_yarim", state: "confirmed", day: 1, evidence: "evet, alıyorum" });
+  const summary = await runDay(deps);
+
+  test("müşteri kaydı sipariş verdi olarak onarılır", () => {
+    assert.equal(summary.repaired, 1);
+    assert.equal(store.getLead(buyer).stage, "ordered");
+    assert.equal(store.getLead(buyer).orderId, "order_yarim");
+  });
+
+  test("bilet almış müşteriye yeniden satış yapılmaz; diğer müşteri etkilenmez", () => {
+    assert.deepEqual(quoteOf(api, buyer), []);
+    assert.deepEqual(orderOf(api, buyer), []);
+    assert.ok(sentTo(api, other).length > 0);
+    assert.deepEqual(api.violations, []);
+  });
+});

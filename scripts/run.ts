@@ -150,6 +150,7 @@ for (;;) {
         (remaining ? ` · kalan kota ${remaining}` : "") +
         (summary.added ? ` · ${summary.added} YENİ MÜŞTERİ listeye eklendi` : "") +
         (summary.held ? ` · ${summary.held} müşteri sona bırakıldı (bileti tükendi)` : "") +
+        (summary.repaired ? ` · ${summary.repaired} müşterinin sipariş kaydı onarıldı` : "") +
         (summary.halted ? ` · DURDU: ${summary.halted}` : ""),
     );
     for (const error of summary.errors) console.log(`  hata: ${error}`);

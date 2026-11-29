@@ -1,5 +1,7 @@
 # Ekip planı
 
+> **Not:** Bu dosya hackathon başında yazılan iş bölümü planıdır; olduğu gibi bırakıldı. Güncel durum README'dedir.
+
 Teslim: **Pazar 16:00**. İlk 5 sahneye 17:30'da çıkıyor.
 
 ## Önce ne kazandırıyor

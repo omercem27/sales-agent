@@ -31,6 +31,8 @@ export type DaySummary = {
   added?: number;
   /** Bileti tükendiği için ilk araması sona bırakılan müşteri sayısı. */
   held?: number;
+  /** Siparişi yazılmış ama kaydı güncellenmemiş olduğu için onarılan müşteri sayısı (yarıda kesilen tur). */
+  repaired?: number;
 };
 
 export type LoopOptions = {
@@ -100,6 +102,11 @@ export async function runDay(deps: Deps, options: LoopOptions = {}): Promise<Day
     if (seededBefore) summary.added = fresh.length;
   }
   store.setMeta("seeded", "1");
+
+  // Yarıda kesilmiş bir turdan kalan tutarsızlık: siparişi yazılmış ama kaydı güncellenmemiş müşteri.
+  // Karar vermeden önce onarılır; yoksa bilet almış müşteri yeniden aranır.
+  const repaired = store.reconcileOrders();
+  if (repaired.length > 0) summary.repaired = repaired.length;
 
   // 1. Yeni olaylar. Tekrar gelen olay kaydedilmez.
   const { events, cursor } = await api.pollEvents(store.getMeta("cursor"));

@@ -194,9 +194,20 @@ function firstTouchBudget(deps: Deps, today: number, ids: string[], summary?: Da
 }
 
 /** E-postanın ilk satırı "Konu: ..." ise konu olarak ayrılır. */
-function splitSubject(text: string): { subject: string; body: string } {
+export function splitSubject(text: string): { subject: string; body: string } {
   const match = text.match(/^(?:Konu|Subject)\s*:\s*(.+)\n+([\s\S]+)$/u);
-  return match ? { subject: match[1].trim(), body: match[2].trim() } : { subject: "Girişimciler Global Connect 2027", body: text };
+  if (!match) return { subject: "Girişimciler Global Connect 2027", body: text };
+  let subject = match[1].trim();
+  let body = match[2].trim();
+  // Model konuyu ve gövdenin başını aynı satıra yazabiliyor; sunucu uzun konuyu reddeder (VALIDATION_ERROR).
+  // Konu ilk cümlede kesilir, kalanı gövdenin başına geçer.
+  if (subject.length > 120) {
+    const end = subject.search(/[.!?](?:\s|$)/u);
+    const head = end > 0 && end <= 120 ? subject.slice(0, end) : subject.slice(0, 100);
+    body = `${subject.slice(head.length).replace(/^[.!?\s]+/u, "")}\n\n${body}`.trim();
+    subject = head.trim();
+  }
+  return { subject, body };
 }
 
 /** Yeniden gönderilen mesajın anahtar eki: ilk deneme aynı kanaldan, ikincisi diğer yazılı kanaldan. */

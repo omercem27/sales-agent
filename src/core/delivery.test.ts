@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Store } from "./db.ts";
-import { retryDelivery } from "./loop.ts";
+import { retryDelivery, splitSubject } from "./loop.ts";
 import type { Deps } from "./pipeline.ts";
 import { toEvent } from "./real-api.ts";
 
@@ -57,4 +57,13 @@ test("diğer kanalda izin yoksa oradan denenmez; tanımadığımız mesaj için 
   assert.equal(retryDelivery(deps, "m2", 2), false);
   assert.equal(retryDelivery(deps, "bilinmeyen", 2), false);
   assert.equal(store.due(2).length, 0);
+});
+
+test("konu ile gövde aynı satıra yazılmışsa konu ilk cümlede kesilir", () => {
+  const text = "Konu: Global Connect 2027 - Student Pass siparişiniz. Merhaba Ece Hanım, 1 adet Student Pass siparişiniz alındı; liste fiyatı $89. Sipariş henüz kesinleşmedi, organizatörün onayını bekliyor.\n\nSaygılarımla";
+  const { subject, body } = splitSubject(text);
+  assert.equal(subject, "Global Connect 2027 - Student Pass siparişiniz");
+  assert.ok(body.startsWith("Merhaba Ece Hanım"));
+  assert.ok(body.endsWith("Saygılarımla"));
+  assert.deepEqual(splitSubject("Konu: Teklif\n\nMerhaba."), { subject: "Teklif", body: "Merhaba." });
 });

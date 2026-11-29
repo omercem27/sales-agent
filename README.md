@@ -23,6 +23,7 @@ Hackathon için bilet satışı yapan AI agent: 1000 personaya 21 günlük (21 s
 | `npm start` | Agent'ı **gerçek sandbox'a** karşı çalıştırır; `-- --once` tek tur |
 | `npm run sandbox:check` | Gerçek sandbox'tan yalnızca okur; veri eşlemesini doğrular |
 | `npm run sandbox:sweep -- 1 200` | Gerçek agent'ı havuzdaki yapay müşterilerle kümeler hâlinde konuşturur; denetçinin işaretlerini toplar. **Her kümede geliştirme çalışmasını sıfırlar**; agent çalışırken kullanma. `SWEEP_RECORDS=1` ile müşteri kayıtları olduğu gibi kullanılır (gerçek çalışmaya en yakın ölçüm); onsuz kayıt boş sayılır (tipi bilinmeyen müşteri denemesi) |
+| `npm run export:conversations` | Agent'ın hafızasındaki konuşmaları `sonuclar/` klasörüne döker: bütün konuşmalar (`canli-konusmalar.jsonl`) ve her sonuç türünden örnekler (`CANLI-KONUSMALAR.md`). Yalnızca okur; agent çalışırken de kullanılabilir |
 | `npm run sandbox:first-touch` | İlk mesajın sürümlerini farklı müşteri kişilikleriyle dener. **Geliştirme çalışmasına yazar**; agent çalışırken kullanma |
 | `npm run simulate` | 21 günlük simülasyon, taklit API ve yazılı müşterilerle; `-- 91` ile 1001 müşteri |
 | `npm run eval:extract` | Anlama adımını gerçek modelle ölçer (16 örnek). **Para harcar**, model anahtarı gerekir. `-- --runs=3` üç tur, `-- --show` modelin doldurduğu form, `-- --set=holdout` prompt ayarlanırken bakılmayan kontrol seti |

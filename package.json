@@ -15,7 +15,8 @@
     "eval:extract": "node scripts/eval-extract.ts",
     "chat": "node scripts/chat.ts",
     "sandbox:first-touch": "node scripts/first-touch-test.ts",
-    "sandbox:sweep": "node scripts/persona-sweep.ts"
+    "sandbox:sweep": "node scripts/persona-sweep.ts",
+    "export:conversations": "node scripts/export-conversations.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
